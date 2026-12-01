@@ -1,17 +1,12 @@
 import { db } from "../db";
 import { companies } from "@shared/schema";
-import { sendMail } from "../lib/graph-mail";
+import { sendMail, type SendMailResult } from "../lib/graph-mail";
 import { renderWelcomeEmail } from "./templates";
 
 /** What the Email Log keeps in place of the real temporary password. */
 export const MASKED_PASSWORD = "••••••••••••••";
 
-/**
- * Email a new employee their login details. Called after the create response
- * has gone out; never throws, and sendMail records the attempt in the Email
- * Log — with the password masked, so it is not stored in plain text there.
- */
-export async function sendWelcomeEmail(input: {
+export interface WelcomeEmailInput {
   employee: {
     id: number;
     firstName: string;
@@ -21,10 +16,30 @@ export async function sendWelcomeEmail(input: {
   username: string;
   temporaryPassword: string;
   appOrigin?: string | null;
-}): Promise<void> {
+}
+
+/**
+ * Email a new employee their login details. Called after the create response
+ * has gone out; never throws, and sendMail records the attempt in the Email
+ * Log — with the password masked, so it is not stored in plain text there.
+ */
+export async function sendWelcomeEmail(input: WelcomeEmailInput): Promise<void> {
+  await sendWelcomeEmailWithResult(input);
+}
+
+/**
+ * The same email, but it reports whether the message went out. For callers
+ * that must act on the outcome: the one-off script that gives existing
+ * employees a new temporary password puts the old password back when this
+ * returns sent: false. Never throws. Email not configured (skipped) and no
+ * address both come back as sent: false.
+ */
+export async function sendWelcomeEmailWithResult(
+  input: WelcomeEmailInput,
+): Promise<SendMailResult> {
   try {
     const to = input.employee.email?.trim();
-    if (!to) return;
+    if (!to) return { sent: false, error: "No email address" };
 
     let companyName: string | null = null;
     try {
@@ -46,7 +61,7 @@ export async function sendWelcomeEmail(input: {
       temporaryPassword: input.temporaryPassword,
     });
 
-    await sendMail({
+    return await sendMail({
       to: [to],
       subject,
       html,
@@ -56,7 +71,8 @@ export async function sendWelcomeEmail(input: {
       relatedType: "employee",
       relatedId: input.employee.id,
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error("[email] Welcome email failed:", error);
+    return { sent: false, error: error?.message || "Unknown error" };
   }
 }

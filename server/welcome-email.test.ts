@@ -15,7 +15,7 @@ jest.mock("./lib/email-settings", () => ({ getEmailConfig: jest.fn() }));
 
 import { generateTemporaryPassword } from "./lib/temp-password";
 import { renderWelcomeEmail } from "./notifications/templates";
-import { sendWelcomeEmail, MASKED_PASSWORD } from "./notifications/welcome";
+import { sendWelcomeEmail, sendWelcomeEmailWithResult, MASKED_PASSWORD } from "./notifications/welcome";
 import { getEmailConfig } from "./lib/email-settings";
 
 describe("generateTemporaryPassword", () => {
@@ -92,6 +92,20 @@ describe("sendWelcomeEmail", () => {
     expect(inserted[0].template).toBe("welcome");
     expect(inserted[0].bodyHtml).not.toContain("Xq7m-K29p-Tv4d");
     expect(inserted[0].bodyHtml).toContain(MASKED_PASSWORD);
+  });
+
+  it("reports the outcome through sendWelcomeEmailWithResult", async () => {
+    const input = {
+      employee: { id: 7, firstName: "Rahul", lastName: "Menon", email: "rahul@example.test" },
+      username: "rahul.menon",
+      temporaryPassword: "Xq7m-K29p-Tv4d",
+    };
+    expect(await sendWelcomeEmailWithResult(input)).toEqual({ sent: true });
+
+    (getEmailConfig as jest.Mock<any>).mockResolvedValue(null);
+    expect(await sendWelcomeEmailWithResult(input)).toEqual({ sent: false, skipped: "not_configured" });
+    expect(await sendWelcomeEmailWithResult({ ...input, employee: { ...input.employee, email: "" } }))
+      .toEqual({ sent: false, error: "No email address" });
   });
 
   it("does nothing when the employee has no email", async () => {
