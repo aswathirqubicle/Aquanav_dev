@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { ZodError } from "zod";
+import { checkEmailInBody } from "@shared/email";
 import {
   insertSupplierDocumentSchema,
   insertSupplierSchema,
@@ -58,6 +59,9 @@ suppliersRoutes.post(
   requireRole(["admin", "project_manager", "finance"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const supplierData = insertSupplierSchema.parse(req.body);
       const supplier = await storage.createSupplier(supplierData);
       console.log("5=>", supplier);
@@ -79,6 +83,9 @@ suppliersRoutes.put(
   requireRole(["admin", "project_manager", "finance"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const id = parseInt(req.params.id);
       const { currency: _currency, ...supplierData } = req.body;
 

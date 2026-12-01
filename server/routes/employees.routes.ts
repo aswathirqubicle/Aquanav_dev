@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { ZodError } from "zod";
+import { checkEmailInBody } from "@shared/email";
 import { db } from "../db";
 import {
   desc,
@@ -61,6 +62,9 @@ employeesRoutes.put(
   requireRole(["admin", "project_manager"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const id = parseInt(req.params.id);
       const updateData = req.body;
 
@@ -105,6 +109,9 @@ employeesRoutes.post(
   requireRole(["admin", "project_manager"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const { createUserAccount, ...employeeData } = req.body;
 
       console.log("Received employee data:", employeeData);
@@ -289,6 +296,9 @@ employeesRoutes.patch(
   requireRole(["admin", "project_manager"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const id = Number(req.params.id);
       const raw = { ...req.body };
 

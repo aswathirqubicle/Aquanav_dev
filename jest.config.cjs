@@ -43,6 +43,7 @@ module.exports = {
     '<rootDir>/server/recurring-billing.calc.test.ts',
     '<rootDir>/server/quantity-and-vat-labels.test.ts',
     '<rootDir>/server/employee-date-of-birth.test.ts',
+    '<rootDir>/server/email-validation.test.ts',
   ],
 
   transform: {
