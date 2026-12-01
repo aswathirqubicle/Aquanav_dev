@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { ZodError } from "zod";
+import { checkEmailInBody } from "@shared/email";
 import {
   insertCustomerDocumentSchema,
   insertCustomerSchema,
@@ -60,6 +61,9 @@ customersRoutes.post(
   requireRole(["admin", "project_manager", "finance"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const customerData = insertCustomerSchema.parse(req.body);
       const customer = await storage.createCustomer(customerData);
       res.status(201).json(customer);
@@ -85,6 +89,9 @@ customersRoutes.put(
   requireRole(["admin", "project_manager", "finance"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body);
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const id = parseInt(req.params.id);
       const { currency: _currency, ...customerData } = req.body;
 

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import bcrypt from "bcrypt";
 import { ZodError } from "zod";
+import { checkEmailInBody } from "@shared/email";
 import { insertUserSchema } from "@shared/schema";
 import {
   requireAuth,
@@ -133,6 +134,9 @@ usersRoutes.post(
   requireRole(["admin"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body, { required: true });
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const { employeeId, ...userData } = req.body;
       const parsedUserData = insertUserSchema.parse(userData);
 
@@ -216,6 +220,9 @@ usersRoutes.put(
   requireRole(["admin"]),
   async (req, res) => {
     try {
+      const emailError = checkEmailInBody(req.body, { required: true });
+      if (emailError) return res.status(400).json({ message: emailError });
+
       const id = parseInt(req.params.id);
       const { employeeId, ...userData } = req.body;
 

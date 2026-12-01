@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { optionalEmailSchema, requiredEmailSchema } from "./email";
 
 // Users and Authentication
 export const users = pgTable("users", {
@@ -1483,10 +1484,12 @@ export type EmailSettings = typeof emailSettings.$inferSelect;
 export type NotificationLog = typeof notificationLog.$inferSelect;
 export type EmailSendLog = typeof emailSendLog.$inferSelect;
 
-export const insertUserSchema = createInsertSchema(users).omit({
-  id: true,
-  createdAt: true,
-});
+export const insertUserSchema = createInsertSchema(users)
+  .omit({
+    id: true,
+    createdAt: true,
+  })
+  .extend({ email: requiredEmailSchema });
 export const insertCompanySchema = createInsertSchema(companies).omit({
   id: true,
 });
@@ -1519,6 +1522,7 @@ export const insertCustomerSchema = createInsertSchema(customers)
     currency: z.string().default("AED"),
     creditLimit: z.string().nullable().optional(),
     isVatApplicable: z.boolean().default(true),
+    email: optionalEmailSchema,
   });
 export const insertSupplierSchema = createInsertSchema(suppliers)
   .omit({ id: true, createdAt: true, updatedAt: true })
@@ -1549,6 +1553,7 @@ export const insertSupplierSchema = createInsertSchema(suppliers)
     currency: z.string().default("AED"),
     creditLimit: z.string().nullable().optional(),
     isVatApplicable: z.boolean().default(true),
+    email: optionalEmailSchema,
     bankAccountDetails: z
       .array(
         z.object({
@@ -1593,7 +1598,7 @@ export const insertEmployeeSchema = createInsertSchema(employees)
     grade: z.coerce.number().nullable().optional(),
     contractSalary: z.string().nullable().optional(),
     contractCurrency: z.string().nullable().optional(),
-    email: z.string().nullable().optional(),
+    email: optionalEmailSchema,
     phone: z.string().nullable().optional(),
     position: z.string().nullable().optional(),
     department: z.string().nullable().optional(),
