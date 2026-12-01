@@ -614,7 +614,9 @@ function VesselLocationTracker({ projectId, vesselName, canRequestSatellite }: V
         <CardContent>
           <div className="relative h-96 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-hidden">
             <iframe
-              src={`https://www.openstreetmap.org/export/embed.html?bbox=${vesselData.lon - 0.1},${vesselData.lat - 0.1},${vesselData.lon + 0.1},${vesselData.lat + 0.1}&layer=mapnik&marker=${vesselData.lat},${vesselData.lon}`}
+              // Google's keyless embed, forced to English (hl=en). The previous
+              // OpenStreetMap embed drew UAE place names in Arabic only.
+              src={`https://maps.google.com/maps?q=${vesselData.lat},${vesselData.lon}&z=11&hl=en&output=embed`}
               width="100%"
               height="100%"
               style={{ border: 0 }}
