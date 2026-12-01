@@ -1558,6 +1558,30 @@ export const insertSupplierSchema = createInsertSchema(suppliers)
       )
       .optional(),
   });
+// A DATE column takes "YYYY-MM-DD" text; the database driver rejects a JS Date
+// ("Received an instance of Date"). Forms send an ISO timestamp, the PUT route
+// builds a Date, and some callers send the plain date — all end up as the
+// plain date. A timestamp's own date part is kept, so an offset never moves
+// the day.
+const dateOnlyString = z.preprocess(
+  (value) => {
+    if (value === "") return null;
+    if (value instanceof Date) {
+      return Number.isNaN(value.getTime()) ? value : value.toISOString().slice(0, 10);
+    }
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}(T|$)/.test(value)) {
+      return value.slice(0, 10);
+    }
+    return value;
+  },
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date")
+    .refine((s) => !Number.isNaN(new Date(s).getTime()), "Enter a valid date")
+    .nullable()
+    .optional(),
+);
+
 export const insertEmployeeSchema = createInsertSchema(employees)
   .omit({ id: true })
   .extend({
@@ -1576,7 +1600,7 @@ export const insertEmployeeSchema = createInsertSchema(employees)
     userId: z.number().nullable().optional(),
 
     // Personal Particulars
-    dateOfBirth: z.coerce.date().nullable().optional(),
+    dateOfBirth: dateOnlyString,
     height: z.string().nullable().optional(),
     weight: z.string().nullable().optional(),
     address: z.string().nullable().optional(),
