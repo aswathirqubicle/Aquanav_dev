@@ -107,6 +107,10 @@ export default function Login() {
                   name="username"
                   type="text"
                   required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="username"
                   value={formData.username}
                   onChange={handleChange}
                   placeholder="Enter your username"

@@ -11,12 +11,17 @@ import { eq, sql } from "drizzle-orm";
 
 export class UserStorage extends CompanyStorage {
   // User methods
+  // Ignores case and surrounding spaces: phones capitalise the first letter of
+  // the sign-in field, so "Binu.thankappan" must find "binu.thankappan". An
+  // exact match still wins should two usernames ever differ only by case.
   async getUserByUsername(username: string): Promise<User | undefined> {
     try {
+      const wanted = username.trim();
       const result = await db
         .select()
         .from(users)
-        .where(eq(users.username, username))
+        .where(sql`lower(${users.username}) = lower(${wanted})`)
+        .orderBy(sql`(${users.username} = ${wanted}) desc`)
         .limit(1);
       return result[0];
     } catch (error: any) {
