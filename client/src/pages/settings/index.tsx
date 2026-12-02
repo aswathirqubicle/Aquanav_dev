@@ -206,6 +206,51 @@ export default function SettingsIndex() {
     if (isAdmin) loadVesselFinderSettings();
   }, [isAdmin]);
 
+  // Remaining credits, from VesselFinder's free /status call. Only asked for
+  // when a key is stored; the server caches for about a minute and the refresh
+  // button bypasses that.
+  const [vesselFinderCredits, setVesselFinderCredits] = useState<{
+    credits: number;
+    expirationDate: string | null;
+    checkedAt: string;
+  } | null>(null);
+  const [vesselFinderCreditsError, setVesselFinderCreditsError] = useState<string | null>(null);
+  const [isLoadingVesselFinderCredits, setIsLoadingVesselFinderCredits] = useState(false);
+
+  const loadVesselFinderCredits = async (refresh = false) => {
+    setIsLoadingVesselFinderCredits(true);
+    setVesselFinderCreditsError(null);
+    try {
+      const response = await apiRequest(
+        `/api/system/vessel-finder-settings/credits${refresh ? "?refresh=1" : ""}`,
+      );
+      setVesselFinderCredits(await response.json());
+    } catch (error: any) {
+      setVesselFinderCredits(null);
+      // apiRequest throws "<status>: <body>"; show the server's message.
+      const raw = String(error?.message || "");
+      let message = "Could not check remaining credits.";
+      try {
+        const parsed = JSON.parse(raw.replace(/^\d+:\s*/, ""));
+        if (parsed?.message) message = parsed.message;
+      } catch {
+        // Not JSON; keep the generic message.
+      }
+      setVesselFinderCreditsError(message);
+    } finally {
+      setIsLoadingVesselFinderCredits(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isAdmin && vesselFinderStatus?.hasApiKey) {
+      loadVesselFinderCredits();
+    } else {
+      setVesselFinderCredits(null);
+      setVesselFinderCreditsError(null);
+    }
+  }, [isAdmin, vesselFinderStatus?.hasApiKey, vesselFinderStatus?.updatedAt]);
+
   const handleSaveVesselFinder = async () => {
     setIsSavingVesselFinder(true);
     try {
@@ -1990,6 +2035,54 @@ export default function SettingsIndex() {
                       page. Leave blank to keep the existing one.
                     </p>
                   </div>
+
+                  {vesselFinderStatus?.hasApiKey && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 text-sm"
+                      data-testid="vessel-finder-credits"
+                    >
+                      {isLoadingVesselFinderCredits && !vesselFinderCredits ? (
+                        <span className="text-slate-500 flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Checking remaining credits…
+                        </span>
+                      ) : vesselFinderCreditsError ? (
+                        <span className="text-destructive">
+                          {vesselFinderCreditsError}
+                        </span>
+                      ) : vesselFinderCredits ? (
+                        <span>
+                          Remaining credits:{" "}
+                          <span className="font-semibold">
+                            {vesselFinderCredits.credits.toLocaleString()}
+                          </span>
+                          {vesselFinderCredits.expirationDate && (
+                            <span className="text-slate-500">
+                              {" "}(account expires{" "}
+                              {formatDisplayDate(
+                                vesselFinderCredits.expirationDate.slice(0, 10),
+                              ) || vesselFinderCredits.expirationDate}
+                              )
+                            </span>
+                          )}
+                        </span>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => loadVesselFinderCredits(true)}
+                        disabled={isLoadingVesselFinderCredits}
+                        title="Check remaining credits now"
+                        data-testid="button-refresh-vessel-finder-credits"
+                      >
+                        <RefreshCw
+                          className={`h-4 w-4 ${isLoadingVesselFinderCredits ? "animate-spin" : ""}`}
+                        />
+                        <span className="sr-only">Refresh credits</span>
+                      </Button>
+                    </div>
+                  )}
 
                   <Button
                     onClick={handleSaveVesselFinder}

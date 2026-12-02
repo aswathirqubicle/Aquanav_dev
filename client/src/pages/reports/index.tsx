@@ -1659,6 +1659,11 @@ export default function ReportsIndex() {
           name: "Project & Employee Dates",
           description: "Project start and end dates with each employee's assignment period and days on the project"
         },
+        {
+          id: "vessel-finder-usage",
+          name: "VesselFinder Usage",
+          description: "Live vessel-position lookups by project and user, with success and satellite counts"
+        },
       ]
     },
     {
@@ -1967,6 +1972,10 @@ export default function ReportsIndex() {
                         }
                         if (report.id === "email-log") {
                           setLocation("/reports/email-log");
+                          return;
+                        }
+                        if (report.id === "vessel-finder-usage") {
+                          setLocation("/reports/vessel-finder-usage");
                           return;
                         }
                         setDialogYear(new Date().getFullYear());

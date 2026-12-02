@@ -43,6 +43,7 @@ import { EditHistoryTab } from "@/components/documents/EditHistoryTab";
 import { Plus, FileText, DollarSign, Filter, Upload, Download, Trash2, Calendar, TrendingUp, CreditCard, AlertCircle, CheckCircle2, Printer, Package, Briefcase, XCircle, CheckCircle, Ban, History, Copy, Paperclip, Pencil, X, Send, ChevronDown, ChevronUp, Building2, AlignLeft } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CustomPagination } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 
 interface SupplierBankDetails {
   id: number;
@@ -205,7 +206,7 @@ export default function PurchaseInvoicesIndex() {
   const editRequiresNote = editingInvoice?.status === "approved";
   const [editNote, setEditNote] = useState("");
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const [limit, setLimit] = useState(DEFAULT_ROWS_PER_PAGE);
   const [selectedBankId, setSelectedBankId] = useState<string>("");
 
   const [filters, setFilters] = useState({
@@ -1863,8 +1864,15 @@ export default function PurchaseInvoicesIndex() {
                 </Card>
               ))}
             </div>
-            {pagination && pagination.totalPages > 1 && (
-              <div className="p-4 border-t bg-white dark:bg-gray-900 rounded-b-lg">
+            {pagination && pagination.total > 0 && (
+              <div className="p-4 border-t bg-white dark:bg-gray-900 rounded-b-lg flex flex-col sm:flex-row items-center justify-between gap-3">
+                <RowsPerPageSelect
+                  value={limit}
+                  onChange={(rows) => {
+                    setLimit(rows);
+                    setPage(1);
+                  }}
+                />
                 <CustomPagination
                   currentPage={page}
                   totalPages={pagination.totalPages}

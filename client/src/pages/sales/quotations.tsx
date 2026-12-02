@@ -82,6 +82,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 import {
   DOC_CARD,
   DOC_CARD_HEAD,
@@ -299,7 +300,7 @@ export default function SalesQuotationsPage() {
 
   // Pagination state
   const [quotationsCurrentPage, setQuotationsCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -1096,6 +1097,7 @@ export default function SalesQuotationsPage() {
   };
 
   const totalQuotationsPages = quotationsResponse?.pagination?.totalPages || 1;
+  const totalQuotations = quotationsResponse?.pagination?.total ?? 0;
   const paginatedQuotations = quotations;
 
   useEffect(() => {
@@ -2315,67 +2317,76 @@ export default function SalesQuotationsPage() {
         )}
 
         {/* Quotations Pagination */}
-        {totalQuotationsPages > 1 && (
-          <div className="flex justify-center mt-6">
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (quotationsCurrentPage > 1) {
-                        startTransition(() =>
-                          setQuotationsCurrentPage(quotationsCurrentPage - 1),
-                        );
-                      }
-                    }}
-                    className={
-                      quotationsCurrentPage <= 1
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-
-                {Array.from(
-                  { length: totalQuotationsPages },
-                  (_, i) => i + 1,
-                ).map((page) => (
-                  <PaginationItem key={page}>
-                    <PaginationLink
+        {totalQuotations > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-6">
+            <RowsPerPageSelect
+              value={itemsPerPage}
+              onChange={(rows) => {
+                setItemsPerPage(rows);
+                setQuotationsCurrentPage(1);
+              }}
+            />
+            {totalQuotationsPages > 1 && (
+              <Pagination className="mx-0 w-auto">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
                       href="#"
                       onClick={(e) => {
                         e.preventDefault();
-                        startTransition(() => setQuotationsCurrentPage(page));
+                        if (quotationsCurrentPage > 1) {
+                          startTransition(() =>
+                            setQuotationsCurrentPage(quotationsCurrentPage - 1),
+                          );
+                        }
                       }}
-                      isActive={page === quotationsCurrentPage}
-                    >
-                      {page}
-                    </PaginationLink>
-                  </PaginationItem>
-                ))}
-
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (quotationsCurrentPage < totalQuotationsPages) {
-                        startTransition(() =>
-                          setQuotationsCurrentPage(quotationsCurrentPage + 1),
-                        );
+                      className={
+                        quotationsCurrentPage <= 1
+                          ? "pointer-events-none opacity-50"
+                          : ""
                       }
-                    }}
-                    className={
-                      quotationsCurrentPage >= totalQuotationsPages
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+                    />
+                  </PaginationItem>
+
+                  {Array.from(
+                    { length: totalQuotationsPages },
+                    (_, i) => i + 1,
+                  ).map((page) => (
+                    <PaginationItem key={page}>
+                      <PaginationLink
+                        href="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          startTransition(() => setQuotationsCurrentPage(page));
+                        }}
+                        isActive={page === quotationsCurrentPage}
+                      >
+                        {page}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ))}
+
+                  <PaginationItem>
+                    <PaginationNext
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (quotationsCurrentPage < totalQuotationsPages) {
+                          startTransition(() =>
+                            setQuotationsCurrentPage(quotationsCurrentPage + 1),
+                          );
+                        }
+                      }}
+                      className={
+                        quotationsCurrentPage >= totalQuotationsPages
+                          ? "pointer-events-none opacity-50"
+                          : ""
+                      }
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            )}
           </div>
         )}
       </div>

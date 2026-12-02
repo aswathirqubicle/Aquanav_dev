@@ -1,4 +1,8 @@
 import { QUANTITY_STEP, hasValidQuantityPrecision } from "@shared/quantity";
+import {
+  canEditSalesInvoice,
+  salesInvoiceEditRequiresNote,
+} from "@shared/invoice-edit-permissions";
 import { useEffect, useRef, useState, startTransition } from "react";
 import { useLocation } from "wouter";
 import {
@@ -99,6 +103,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 import {
   DOC_CARD,
   DOC_CARD_HEAD,
@@ -172,13 +177,23 @@ export default function SalesInvoicesPage() {
     null,
   );
   // An edit note is only required once the invoice is approved and its ledger
-  // entries exist; draft and pending_approval are pre-ledger. This mirrors the
-  // server gate in sales-invoices.routes.ts — the server is the boundary, this
-  // just avoids showing a mandatory field that isn't.
+  // entries exist; draft and pending_approval are pre-ledger. Same shared rule
+  // the server gate in sales-invoices.routes.ts uses — the server is the
+  // boundary, this just avoids showing a mandatory field that isn't.
   const editRequiresNote =
     !!editingInvoiceId &&
-    selectedInvoice?.status !== "draft" &&
-    selectedInvoice?.status !== "pending_approval";
+    salesInvoiceEditRequiresNote(selectedInvoice?.status);
+  // Non-draft Edit buttons: admin always, finance only on auto-generated
+  // invoices (recurring schedule or quotation). Drafts keep their own button.
+  const canEditNonDraft = (invoice: SalesInvoice) =>
+    invoice.status !== "draft" &&
+    canEditSalesInvoice({
+      role: user?.role,
+      status: invoice.status,
+      paidAmount: invoice.paidAmount,
+      recurringScheduleId: invoice.recurringScheduleId,
+      quotationId: invoice.quotationId,
+    }).allowed;
   const [isInvoiceDetailsOpen, setIsInvoiceDetailsOpen] = useState(false);
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
   const [isReceivablesOpen, setIsReceivablesOpen] = useState(false);
@@ -315,7 +330,7 @@ export default function SalesInvoicesPage() {
 
   // Pagination state
   const [invoicesCurrentPage, setInvoicesCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -1394,6 +1409,7 @@ export default function SalesInvoicesPage() {
   };
 
   const totalInvoicesPages = invoicesResponse?.pagination?.totalPages || 1;
+  const totalInvoices = invoicesResponse?.pagination?.total ?? 0;
   const paginatedInvoices = invoices;
 
   useEffect(() => {
@@ -2622,7 +2638,7 @@ export default function SalesInvoicesPage() {
                             </Button>
                           </>
                         )}
-                        {["approved", "pending_approval", "unpaid", "overdue"].includes(invoice.status) && parseFloat(invoice.paidAmount || "0") === 0 && user?.role === "admin" && (
+                        {canEditNonDraft(invoice) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -2719,67 +2735,76 @@ export default function SalesInvoicesPage() {
         )}
 
         {/* Invoices Pagination */}
-        {totalInvoicesPages > 1 && (
-          <div className="flex justify-center mt-6">
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (invoicesCurrentPage > 1) {
-                        startTransition(() =>
-                          setInvoicesCurrentPage(invoicesCurrentPage - 1),
-                        );
-                      }
-                    }}
-                    className={
-                      invoicesCurrentPage <= 1
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-
-                {Array.from(
-                  { length: totalInvoicesPages },
-                  (_, i) => i + 1,
-                ).map((page) => (
-                  <PaginationItem key={page}>
-                    <PaginationLink
+        {totalInvoices > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-6">
+            <RowsPerPageSelect
+              value={itemsPerPage}
+              onChange={(rows) => {
+                setItemsPerPage(rows);
+                setInvoicesCurrentPage(1);
+              }}
+            />
+            {totalInvoicesPages > 1 && (
+              <Pagination className="mx-0 w-auto">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
                       href="#"
                       onClick={(e) => {
                         e.preventDefault();
-                        startTransition(() => setInvoicesCurrentPage(page));
+                        if (invoicesCurrentPage > 1) {
+                          startTransition(() =>
+                            setInvoicesCurrentPage(invoicesCurrentPage - 1),
+                          );
+                        }
                       }}
-                      isActive={page === invoicesCurrentPage}
-                    >
-                      {page}
-                    </PaginationLink>
-                  </PaginationItem>
-                ))}
-
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (invoicesCurrentPage < totalInvoicesPages) {
-                        startTransition(() =>
-                          setInvoicesCurrentPage(invoicesCurrentPage + 1),
-                        );
+                      className={
+                        invoicesCurrentPage <= 1
+                          ? "pointer-events-none opacity-50"
+                          : ""
                       }
-                    }}
-                    className={
-                      invoicesCurrentPage >= totalInvoicesPages
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+                    />
+                  </PaginationItem>
+
+                  {Array.from(
+                    { length: totalInvoicesPages },
+                    (_, i) => i + 1,
+                  ).map((page) => (
+                    <PaginationItem key={page}>
+                      <PaginationLink
+                        href="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          startTransition(() => setInvoicesCurrentPage(page));
+                        }}
+                        isActive={page === invoicesCurrentPage}
+                      >
+                        {page}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ))}
+
+                  <PaginationItem>
+                    <PaginationNext
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (invoicesCurrentPage < totalInvoicesPages) {
+                          startTransition(() =>
+                            setInvoicesCurrentPage(invoicesCurrentPage + 1),
+                          );
+                        }
+                      }}
+                      className={
+                        invoicesCurrentPage >= totalInvoicesPages
+                          ? "pointer-events-none opacity-50"
+                          : ""
+                      }
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            )}
           </div>
         )}
       </div>
@@ -2875,9 +2900,7 @@ export default function SalesInvoicesPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
                     {(selectedInvoice.status === "draft" ||
-                      (["approved", "pending_approval", "unpaid", "overdue"].includes(selectedInvoice.status) &&
-                        parseFloat(selectedInvoice.paidAmount || "0") === 0 &&
-                        user?.role === "admin")) && (
+                      canEditNonDraft(selectedInvoice)) && (
                         <Button
                           variant="outline"
                           size="sm"
