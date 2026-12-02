@@ -1652,7 +1652,12 @@ export default function ReportsIndex() {
         { 
           id: "project-location",
           name: "Project Location Report", 
-          description: "Daily activity summary by project location" 
+          description: "Daily activity summary by project location"
+        },
+        {
+          id: "vessel-finder-usage",
+          name: "VesselFinder Usage",
+          description: "Live vessel-position lookups by project and user, with success and satellite counts"
         },
       ]
     },
@@ -1958,6 +1963,10 @@ export default function ReportsIndex() {
                         }
                         if (report.id === "email-log") {
                           setLocation("/reports/email-log");
+                          return;
+                        }
+                        if (report.id === "vessel-finder-usage") {
+                          setLocation("/reports/vessel-finder-usage");
                           return;
                         }
                         setDialogYear(new Date().getFullYear());
