@@ -52,6 +52,7 @@ import {
   MessageSquare,
   Download,
 } from "lucide-react";
+import { effectivePhotoGroupLocation } from "@shared/photo-group-location";
 import { Project, DailyActivity, Employee, insertDailyActivitySchema, ProjectPhotoGroup, ProjectPhoto, GENERAL_PHOTO_LOCATION } from "@shared/schema";
 import { Autocomplete } from "@/components/ui/autocomplete";
 import { z } from "zod";
@@ -985,6 +986,7 @@ export default function ProjectDetail() {
     date: new Date().toISOString().split('T')[0],
     description: "",
     dailyActivityId: "",
+    location: "",
   });
   const [selectedFiles, setSelectedFiles] = useState<FileList | null>(null);
   const [selectedImageForPreview, setSelectedImageForPreview] = useState<ProjectPhoto | null>(null);
@@ -1989,7 +1991,7 @@ export default function ProjectDetail() {
   });
 
   const createPhotoGroupMutation = useMutation({
-    mutationFn: async (data: { title: string; date: string; description?: string; dailyActivityId?: string; photos?: File[] }) => {
+    mutationFn: async (data: { title: string; date: string; description?: string; dailyActivityId?: string; location?: string; photos?: File[] }) => {
       const formData = new FormData();
       formData.append('title', data.title);
       formData.append('date', data.date);
@@ -1998,6 +2000,9 @@ export default function ProjectDetail() {
       }
       if (data.dailyActivityId) {
         formData.append('dailyActivityId', data.dailyActivityId);
+      }
+      if (data.location) {
+        formData.append('location', data.location);
       }
       if (data.photos) {
         // Downscaled here rather than server-side so the upload itself is
@@ -2040,15 +2045,11 @@ export default function ProjectDetail() {
   });
 
   const updatePhotoGroupMutation = useMutation({
-    mutationFn: async (data: { groupId: number; title: string; date: string; description?: string; dailyActivityId?: string }) => {
+    mutationFn: async (data: { groupId: number; title: string; date: string; description?: string; dailyActivityId?: string; location?: string }) => {
       const { groupId, ...body } = data;
       return await apiRequest(`/api/projects/${id}/photo-groups/${groupId}`, {
         method: "PUT",
-        body: {
-          ...body,
-          // An empty selection clears the link: linking is optional.
-          dailyActivityId: body.dailyActivityId || null,
-        },
+        body,
       });
     },
     onSuccess: () => {
@@ -2213,6 +2214,7 @@ export default function ProjectDetail() {
       date: new Date().toISOString().split('T')[0],
       description: "",
       dailyActivityId: "",
+      location: "",
     });
     setSelectedFiles(null);
     setEditingPhotoGroupId(null);
@@ -2228,6 +2230,7 @@ export default function ProjectDetail() {
       dailyActivityId: (group as any).dailyActivityId
         ? String((group as any).dailyActivityId)
         : "",
+      location: effectivePhotoGroupLocation(group as any) || "",
     });
     setSelectedFiles(null);
     setIsPhotoGroupDialogOpen(true);
@@ -2239,6 +2242,24 @@ export default function ProjectDetail() {
       toast({
         title: "Error",
         description: "Please enter a title for the photo group",
+        variant: "destructive",
+      });
+      return;
+    }
+    // Every group needs an activity and a location, so the completion report
+    // can group its photos by where they were taken.
+    if (!photoGroupData.dailyActivityId) {
+      toast({
+        title: "Error",
+        description: "Please link the photos to a daily activity",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!photoGroupData.location.trim()) {
+      toast({
+        title: "Error",
+        description: "Please select the location",
         variant: "destructive",
       });
       return;
@@ -2265,7 +2286,6 @@ export default function ProjectDetail() {
     const files = Array.from(selectedFiles);
     createPhotoGroupMutation.mutate({
       ...photoGroupData,
-      dailyActivityId: photoGroupData.dailyActivityId || undefined,
       photos: files,
     });
   };
@@ -4938,22 +4958,7 @@ export default function ProjectDetail() {
                         </div>
 
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <Label htmlFor="dailyActivity">Link to Daily Activity</Label>
-                            {/* The Autocomplete only reports a value when an option
-                                is picked, so clearing its text cannot unlink. */}
-                            {photoGroupData.dailyActivityId && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-auto py-0 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                                onClick={() => setPhotoGroupData(prev => ({ ...prev, dailyActivityId: "" }))}
-                              >
-                                Remove link
-                              </Button>
-                            )}
-                          </div>
+                          <Label htmlFor="dailyActivity">Daily Activity *</Label>
                           <Autocomplete
                             options={(allActivities || []).map(activity => ({
                               value: activity.id.toString(),
@@ -4962,11 +4967,40 @@ export default function ProjectDetail() {
                               searchText: `${formatDate(activity.date)} ${activity.location || ""} ${activity.completedTasks || ""}`
                             }))}
                             value={photoGroupData.dailyActivityId}
-                            onValueChange={(value) => setPhotoGroupData(prev => ({ ...prev, dailyActivityId: value }))}
+                            onValueChange={(value) => {
+                              // Picking an activity fills in its location; the
+                              // uploader can still choose another below.
+                              const activity = (allActivities || []).find(a => a.id.toString() === value);
+                              setPhotoGroupData(prev => ({
+                                ...prev,
+                                dailyActivityId: value,
+                                location: activity?.location || prev.location,
+                              }));
+                            }}
                             placeholder="Search daily activity by date, location or tasks..."
                           />
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="photoGroupLocation">Location *</Label>
+                          <Select
+                            value={photoGroupData.location}
+                            onValueChange={(value) => setPhotoGroupData(prev => ({ ...prev, location: value }))}
+                          >
+                            <SelectTrigger id="photoGroupLocation">
+                              <SelectValue placeholder="Select location" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {Array.from(new Set([
+                                ...(project?.locations || []),
+                                ...(photoGroupData.location ? [photoGroupData.location] : []),
+                              ])).filter(loc => loc && loc.trim()).map(loc => (
+                                <SelectItem key={loc} value={loc}>{loc}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                           <p className="text-sm text-slate-500 dark:text-slate-400">
-                            Optional. Leave empty to keep this group unlinked.
+                            Used to group these photos by location in the completion report.
                           </p>
                         </div>
 
@@ -5116,6 +5150,12 @@ export default function ProjectDetail() {
                             <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500 dark:text-slate-400">
                               <span>{formatDate(group.date)}</span>
                               <span>{group.photos.length} photo{group.photos.length !== 1 ? 's' : ''}</span>
+                              {effectivePhotoGroupLocation(group as any) && (
+                                <span className="flex items-center gap-1">
+                                  <MapPin className="h-3.5 w-3.5" />
+                                  {effectivePhotoGroupLocation(group as any)}
+                                </span>
+                              )}
                               {group.dailyActivity?.id && (
                                 <div className="flex flex-col gap-1 w-full mt-2">
                                   <Badge variant="outline" className="text-xs self-start">
@@ -6835,7 +6875,7 @@ export default function ProjectDetail() {
                       // Group by location
                       const byLocation = new Map<string, any[]>();
                       for (const g of completionReportPhotoGroups) {
-                        const loc = g.dailyActivity?.location || "__GENERAL__";
+                        const loc = effectivePhotoGroupLocation(g) || "__GENERAL__";
                         if (!byLocation.has(loc)) byLocation.set(loc, []);
                         byLocation.get(loc)!.push(g);
                       }

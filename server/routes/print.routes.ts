@@ -253,6 +253,7 @@ printRoutes.post("/api/print/project-completion", requireAuth, async (req, res) 
           groupDate: projectPhotoGroups.date,
           activityId: projectPhotoGroups.dailyActivityId,
           activityDate: dailyActivities.date,
+          groupLocation: projectPhotoGroups.location,
           activityLocation: dailyActivities.location,
         })
         .from(projectPhotos)
@@ -283,7 +284,10 @@ printRoutes.post("/api/print/project-completion", requireAuth, async (req, res) 
       // Group by location → groups
       const locationMap = new Map<string, Map<number, any>>();
       for (const p of photos) {
-        const loc = p.activityLocation || null;
+        const loc =
+          (p.groupLocation || "").trim() ||
+          (p.activityLocation || "").trim() ||
+          null;
         const locKey = loc || "__GENERAL__";
         if (!locationMap.has(locKey)) locationMap.set(locKey, new Map());
         const groupMap = locationMap.get(locKey)!;

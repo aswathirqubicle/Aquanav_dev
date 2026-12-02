@@ -397,6 +397,9 @@ export const projectPhotoGroups = pgTable("project_photo_groups", {
   dailyActivityId: integer("daily_activity_id").references(
     () => dailyActivities.id,
   ),
+  // Where the photos were taken. Set from the linked activity's location unless
+  // the uploader picks another; older groups were backfilled in migration 0090.
+  location: text("location"),
 });
 
 // Project Photos
