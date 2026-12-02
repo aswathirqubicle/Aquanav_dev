@@ -180,6 +180,8 @@ import type {
   InvoicePaymentWithCustomerName,
   CreditNoteWithDetails,
   EmployeeDocumentReportRow,
+  ProjectEmployeeDatesFilters,
+  ProjectEmployeeDatesRow,
 } from "./storage/types";
 
 // The shared result types keep being exported from this module.
@@ -261,6 +263,7 @@ export interface IStorage {
 
   // Employee methods
   getEmployees(): Promise<Employee[]>;
+  getEmployee(id: number): Promise<Employee | undefined>;
   getEmployeeByUserId(userId: number): Promise<Employee | undefined>;
   getEmployeeNextOfKin(employeeId: number): Promise<EmployeeNextOfKin[]>;
   createEmployeeNextOfKin(
@@ -312,6 +315,9 @@ export interface IStorage {
   getEmployeeDocumentsReport(options?: {
     includeInactive?: boolean;
   }): Promise<EmployeeDocumentReportRow[]>;
+  getProjectEmployeeDatesReport(
+    filters?: ProjectEmployeeDatesFilters,
+  ): Promise<ProjectEmployeeDatesRow[]>;
   createEmployee(employeeData: InsertEmployee): Promise<Employee>;
   updateEmployee(
     id: number,

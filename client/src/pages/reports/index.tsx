@@ -1655,6 +1655,11 @@ export default function ReportsIndex() {
           description: "Daily activity summary by project location"
         },
         {
+          id: "project-employee-dates",
+          name: "Project & Employee Dates",
+          description: "Project start and end dates with each employee's assignment period and days on the project"
+        },
+        {
           id: "vessel-finder-usage",
           name: "VesselFinder Usage",
           description: "Live vessel-position lookups by project and user, with success and satellite counts"
@@ -1943,6 +1948,10 @@ export default function ReportsIndex() {
                         }
                         if (report.id === "project-location") {
                           setLocation("/reports/project-location");
+                          return;
+                        }
+                        if (report.id === "project-employee-dates") {
+                          setLocation("/reports/project-employee-dates");
                           return;
                         }
                         if (report.id === "trial-balance") {
