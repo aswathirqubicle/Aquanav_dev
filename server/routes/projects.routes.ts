@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { resolvePhotoGroupLink } from "@shared/photo-group-location";
 import multer from "multer";
 import { ZodError } from "zod";
 import {
@@ -894,7 +895,7 @@ projectsRoutes.post(
   async (req, res) => {
     try {
       const projectId = parseInt(req.params.id);
-      const { title, date, description, dailyActivityId } = req.body;
+      const { title, date, description, dailyActivityId, location } = req.body;
 
       if (!title || !date) {
         return res
@@ -927,24 +928,15 @@ projectsRoutes.post(
         });
       }
 
-      // Linking is optional, but a link that is given has to point at an
-      // activity of this same project — the same check the edit route makes.
-      let linkedActivityId: number | null = null;
-      if (
-        dailyActivityId !== undefined &&
-        dailyActivityId !== null &&
-        dailyActivityId !== ""
-      ) {
-        linkedActivityId = parseInt(dailyActivityId);
-        const activities = await storage.getDailyActivities(projectId);
-        if (
-          isNaN(linkedActivityId) ||
-          !activities.some((a) => a.id === linkedActivityId)
-        ) {
-          return res.status(400).json({
-            message: "Daily activity does not belong to this project",
-          });
-        }
+      // Every group must be linked to one of this project's activities and
+      // carry a location (the activity's, unless another is picked), so the
+      // completion report can group photos by where they were taken.
+      const link = resolvePhotoGroupLink(
+        { dailyActivityId, location },
+        await storage.getDailyActivities(projectId),
+      );
+      if ("error" in link) {
+        return res.status(400).json({ message: link.error });
       }
 
       const parsedGroupData = insertProjectPhotoGroupSchema.parse({
@@ -952,7 +944,8 @@ projectsRoutes.post(
         title,
         date,
         description,
-        dailyActivityId: linkedActivityId,
+        dailyActivityId: link.dailyActivityId,
+        location: link.location,
         createdBy: req.session.userId,
       });
 
@@ -1103,7 +1096,7 @@ projectsRoutes.put(
           .json({ message: "Invalid project or group ID" });
       }
 
-      const { title, date, description, dailyActivityId } = req.body;
+      const { title, date, description, dailyActivityId, location } = req.body;
 
       if (!title || !date) {
         return res
@@ -1139,31 +1132,23 @@ projectsRoutes.put(
         });
       }
 
-      // Linking is optional — an absent or empty value clears the link — but a
-      // link that is given has to point at an activity of this same project.
-      let linkedActivityId: number | null = null;
-      if (
-        dailyActivityId !== undefined &&
-        dailyActivityId !== null &&
-        dailyActivityId !== ""
-      ) {
-        linkedActivityId = parseInt(dailyActivityId);
-        const activities = await storage.getDailyActivities(projectId);
-        if (
-          isNaN(linkedActivityId) ||
-          !activities.some((a) => a.id === linkedActivityId)
-        ) {
-          return res.status(400).json({
-            message: "Daily activity does not belong to this project",
-          });
-        }
+      // Every group must be linked to one of this project's activities and
+      // carry a location (the activity's, unless another is picked), so the
+      // completion report can group photos by where they were taken.
+      const link = resolvePhotoGroupLink(
+        { dailyActivityId, location },
+        await storage.getDailyActivities(projectId),
+      );
+      if ("error" in link) {
+        return res.status(400).json({ message: link.error });
       }
 
       const parsedGroupData = insertProjectPhotoGroupSchema.partial().parse({
         title,
         date,
         description: description ?? null,
-        dailyActivityId: linkedActivityId,
+        dailyActivityId: link.dailyActivityId,
+        location: link.location,
       });
 
       const group = await storage.updateProjectPhotoGroup(

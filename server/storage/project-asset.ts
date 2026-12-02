@@ -78,6 +78,10 @@ import { db } from "../db";
 import { format } from "date-fns";
 import { storage } from "../storage";
 
+// A photo group's location: its own, else its linked activity's; null when
+// neither is set. Needs dailyActivities left-joined on dailyActivityId.
+const photoGroupLocationSql = sql`coalesce(nullif(trim(${projectPhotoGroups.location}), ''), nullif(trim(${dailyActivities.location}), ''))`;
+
 export class ProjectAssetStorage extends InventoryStorage {
   async updateDailyActivity(
     id: number,
@@ -3672,12 +3676,12 @@ export class ProjectAssetStorage extends InventoryStorage {
         endOfDay.setUTCHours(23, 59, 59, 999);
         conditions.push(lte(projectPhotoGroups.date, endOfDay));
       }
-      // A group's location is the location of the activity it is linked to.
-      // Groups with no link have no location, and are filtered as "General".
+      // A group's location is its own, else its linked activity's. Groups
+      // with neither are filtered as "General".
       if (filters.location === GENERAL_PHOTO_LOCATION) {
-        conditions.push(isNull(projectPhotoGroups.dailyActivityId));
+        conditions.push(sql`${photoGroupLocationSql} is null`);
       } else if (filters.location) {
-        conditions.push(eq(dailyActivities.location, filters.location));
+        conditions.push(sql`${photoGroupLocationSql} = ${filters.location}`);
       }
 
       const whereCondition = and(...conditions);
@@ -3756,26 +3760,25 @@ export class ProjectAssetStorage extends InventoryStorage {
     }
   }
 
-  // The locations that photo groups can actually be filtered by: those carried
-  // by activities groups are linked to. Locations never used by a linked group
-  // are left out, since selecting one could only ever return nothing.
+  // The locations that photo groups can actually be filtered by: those the
+  // project's groups carry, their own or their activity's. Locations no group
+  // uses are left out, since selecting one could only ever return nothing.
   async getProjectPhotoGroupLocations(projectId: number): Promise<string[]> {
     try {
       const rows = await db
-        .selectDistinct({ location: dailyActivities.location })
+        .selectDistinct({ location: sql<string>`${photoGroupLocationSql}` })
         .from(projectPhotoGroups)
-        .innerJoin(
+        .leftJoin(
           dailyActivities,
           eq(projectPhotoGroups.dailyActivityId, dailyActivities.id),
         )
         .where(
           and(
             eq(projectPhotoGroups.projectId, projectId),
-            isNotNull(dailyActivities.location),
-            ne(dailyActivities.location, ""),
+            sql`${photoGroupLocationSql} is not null`,
           ),
         )
-        .orderBy(asc(dailyActivities.location));
+        .orderBy(sql`1`);
       return rows.map((r) => r.location as string);
     } catch (error: any) {
       await this.createErrorLog({
