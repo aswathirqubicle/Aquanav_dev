@@ -9,6 +9,7 @@ import {
   requireAuth,
   requireRole,
 } from "../middleware/auth";
+import { generateProjectEmployeeDatesHTML } from "../documents/project-employee-dates-html";
 // `Storage` is imported alongside the singleton only so the two statement
 // routes below can name its concrete type: the singleton is declared as
 // `IStorage`, which does not list the ledger reporting methods.
@@ -340,6 +341,90 @@ reportsRoutes.get(
       res
         .status(500)
         .json({ message: "Failed to load employee readiness report" });
+    }
+  },
+);
+
+/**
+ * Project & employee dates — one row per employee assignment with the
+ * project's and the assignment's dates and the days on the project.
+ *
+ * Optional filters: dateFrom/dateTo (YYYY-MM-DD; keeps assignments whose
+ * period overlaps the range), projectId, employeeId. Same audience as the
+ * other employee and project reports.
+ */
+function parseProjectEmployeeDatesFilters(query: Record<string, unknown>) {
+  const date = (v: unknown) =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  const id = (v: unknown) => {
+    const n = typeof v === "string" ? parseInt(v, 10) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  return {
+    dateFrom: date(query.dateFrom),
+    dateTo: date(query.dateTo),
+    projectId: id(query.projectId),
+    employeeId: id(query.employeeId),
+  };
+}
+
+reportsRoutes.get(
+  "/api/reports/project-employee-dates",
+  requireAuth,
+  requireRole(["admin", "project_manager", "finance"]),
+  async (req, res) => {
+    try {
+      const filters = parseProjectEmployeeDatesFilters(req.query);
+      const rows = await storage.getProjectEmployeeDatesReport(filters);
+      res.json({ ...filters, assignments: rows });
+    } catch (error) {
+      console.error("Project employee dates report error:", error);
+      res
+        .status(500)
+        .json({ message: "Failed to load project and employee dates report" });
+    }
+  },
+);
+
+/**
+ * The same report as a printable document. Like the other "/pdf" routes it
+ * returns HTML, which the client prints or saves as PDF through the browser
+ * (client/src/lib/print-utils.ts printByUrl).
+ */
+reportsRoutes.get(
+  "/api/reports/project-employee-dates/pdf",
+  requireAuth,
+  requireRole(["admin", "project_manager", "finance"]),
+  async (req, res) => {
+    try {
+      const filters = parseProjectEmployeeDatesFilters(req.query);
+      const [rows, company, project, employee] = await Promise.all([
+        storage.getProjectEmployeeDatesReport(filters),
+        storage.getCompany(),
+        filters.projectId ? storage.getProject(filters.projectId) : undefined,
+        filters.employeeId ? storage.getEmployee(filters.employeeId) : undefined,
+      ]);
+
+      const html = generateProjectEmployeeDatesHTML({
+        rows,
+        company,
+        filters: {
+          dateFrom: filters.dateFrom,
+          dateTo: filters.dateTo,
+          projectLabel: project ? `#${project.id} ${project.title}` : null,
+          employeeLabel: employee
+            ? `${employee.firstName} ${employee.lastName} (${employee.employeeCode})`
+            : null,
+        },
+      });
+
+      res.setHeader("Content-Type", "text/html");
+      res.send(html);
+    } catch (error) {
+      console.error("Project employee dates print error:", error);
+      res
+        .status(500)
+        .json({ message: "Failed to generate project and employee dates report" });
     }
   },
 );

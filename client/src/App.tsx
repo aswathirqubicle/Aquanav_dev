@@ -43,6 +43,7 @@ import TrialBalanceReport from "./pages/reports/trial-balance";
 import BalanceSheetReport from "./pages/reports/balance-sheet";
 import EmployeeReadinessReport from "./pages/reports/employee-readiness";
 import EmployeeDocumentsReport from "./pages/reports/employee-documents";
+import ProjectEmployeeDatesReport from "./pages/reports/project-employee-dates";
 import EmailLogReport from "./pages/reports/email-log";
 import ProfileIndex from "@/pages/profile/index";
 import { lazy, Suspense } from "react";
@@ -111,6 +112,7 @@ function Router() {
               <Route path="/reports/balance-sheet" component={BalanceSheetReport} />
               <Route path="/reports/employee-readiness" component={EmployeeReadinessReport} />
               <Route path="/reports/employee-documents" component={EmployeeDocumentsReport} />
+              <Route path="/reports/project-employee-dates" component={ProjectEmployeeDatesReport} />
               <Route path="/reports/email-log" component={EmailLogReport} />
               <Route path="/general-ledger" component={GeneralLedgerIndex} />
               <Route path="/general-ledger/receivable" component={GeneralLedgerReceivable} />

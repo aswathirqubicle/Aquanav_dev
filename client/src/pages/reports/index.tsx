@@ -1652,7 +1652,12 @@ export default function ReportsIndex() {
         { 
           id: "project-location",
           name: "Project Location Report", 
-          description: "Daily activity summary by project location" 
+          description: "Daily activity summary by project location"
+        },
+        {
+          id: "project-employee-dates",
+          name: "Project & Employee Dates",
+          description: "Project start and end dates with each employee's assignment period and days on the project"
         },
       ]
     },
@@ -1938,6 +1943,10 @@ export default function ReportsIndex() {
                         }
                         if (report.id === "project-location") {
                           setLocation("/reports/project-location");
+                          return;
+                        }
+                        if (report.id === "project-employee-dates") {
+                          setLocation("/reports/project-employee-dates");
                           return;
                         }
                         if (report.id === "trial-balance") {

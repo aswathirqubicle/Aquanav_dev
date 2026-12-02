@@ -210,3 +210,38 @@ export interface EmployeeDocumentReportRow {
   expiryDate: string | null;
   status: string;
 }
+
+/**
+ * One row of the Project & Employee Dates report: one employee assignment
+ * (a project_employees row) with its project's dates. Dates are plain
+ * "YYYY-MM-DD" strings. effectiveStart/End are the assignment's own dates,
+ * falling back to the project's start and actual end where blank; days is
+ * counted from those (see server/lib/project-employee-dates.ts).
+ */
+export interface ProjectEmployeeDatesRow {
+  assignmentId: number;
+  projectId: number;
+  projectTitle: string;
+  vesselName: string | null;
+  projectStartDate: string | null;
+  projectPlannedEndDate: string | null;
+  projectActualEndDate: string | null;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  assignmentStartDate: string | null;
+  assignmentEndDate: string | null;
+  effectiveStartDate: string | null;
+  effectiveEndDate: string | null;
+  startFromProject: boolean;
+  endFromProject: boolean;
+  ongoing: boolean;
+  days: number | null;
+}
+
+export interface ProjectEmployeeDatesFilters {
+  dateFrom?: string | null;
+  dateTo?: string | null;
+  projectId?: number | null;
+  employeeId?: number | null;
+}
