@@ -49,6 +49,8 @@ import {
   Image,
   X,
   Satellite,
+  MessageSquare,
+  Download,
 } from "lucide-react";
 import { Project, DailyActivity, Employee, insertDailyActivitySchema, ProjectPhotoGroup, ProjectPhoto, GENERAL_PHOTO_LOCATION } from "@shared/schema";
 import { Autocomplete } from "@/components/ui/autocomplete";
@@ -672,6 +674,290 @@ type PhotoGroupWithPhotos = ProjectPhotoGroup & {
     completedTasks: string;
   };
 };
+
+type ProjectFeedbackEntry = {
+  id: number;
+  projectId: number;
+  appraisalType: "interim" | "completion";
+  periodFrom: string | null;
+  periodTo: string | null;
+  feedback: string;
+  attachmentOriginalName: string | null;
+  attachmentMimeType: string | null;
+  hasAttachment: boolean;
+  createdById: number;
+  createdByUsername: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+const APPRAISAL_TYPE_LABELS: Record<ProjectFeedbackEntry["appraisalType"], string> = {
+  interim: "Interim",
+  completion: "Completion",
+};
+
+const emptyProjectFeedbackForm = {
+  appraisalType: "interim" as ProjectFeedbackEntry["appraisalType"],
+  periodFrom: "",
+  periodTo: "",
+  feedback: "",
+};
+
+// Client appraisals of the project: free text plus the signed "Project
+// Feedback Form" as an attachment (the form's ratings are not stored as
+// fields). Admin and project managers add entries; a project manager edits or
+// deletes only their own, admin any.
+function ProjectFeedbackTab({ projectId, user }: { projectId: number; user: any }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const queryKey = ["/api/projects", projectId, "feedback"];
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<ProjectFeedbackEntry | null>(null);
+  const [form, setForm] = useState(emptyProjectFeedbackForm);
+  // A new file replaces the current attachment and "remove" clears it;
+  // neither leaves it as it is.
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [removeAttachment, setRemoveAttachment] = useState(false);
+
+  const canAdd = user?.role === "admin" || user?.role === "project_manager";
+  const canEditDelete = (fb: ProjectFeedbackEntry) =>
+    user?.role === "admin" || (user?.role === "project_manager" && fb.createdById === user?.id);
+
+  const { data: feedbackList = [], isLoading } = useQuery<ProjectFeedbackEntry[]>({
+    queryKey,
+    queryFn: async () => {
+      const res = await apiRequest(`/api/projects/${projectId}/feedback`);
+      return res.json();
+    },
+  });
+
+  const periodInvalid = !!form.periodFrom && !!form.periodTo && form.periodFrom > form.periodTo;
+
+  const openAdd = () => {
+    setEditing(null);
+    setForm(emptyProjectFeedbackForm);
+    setAttachment(null);
+    setRemoveAttachment(false);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (fb: ProjectFeedbackEntry) => {
+    setEditing(fb);
+    setForm({
+      appraisalType: fb.appraisalType,
+      periodFrom: fb.periodFrom ?? "",
+      periodTo: fb.periodTo ?? "",
+      feedback: fb.feedback,
+    });
+    setAttachment(null);
+    setRemoveAttachment(false);
+    setDialogOpen(true);
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const body = new FormData();
+      body.append("appraisalType", form.appraisalType);
+      body.append("periodFrom", form.periodFrom);
+      body.append("periodTo", form.periodTo);
+      body.append("feedback", form.feedback);
+      if (attachment) body.append("attachment", attachment);
+      else if (editing && removeAttachment) body.append("removeAttachment", "true");
+      const res = await apiRequest(
+        editing ? `/api/projects/${projectId}/feedback/${editing.id}` : `/api/projects/${projectId}/feedback`,
+        { method: editing ? "PUT" : "POST", body },
+      );
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      setDialogOpen(false);
+      toast({ title: editing ? "Feedback updated successfully" : "Feedback added successfully" });
+    },
+    onError: (error: any) => {
+      toast({
+        title: editing ? "Failed to update feedback" : "Failed to add feedback",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest(`/api/projects/${projectId}/feedback/${id}`, { method: "DELETE" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      toast({ title: "Feedback deleted successfully" });
+    },
+    onError: (error: any) => {
+      toast({ title: "Failed to delete feedback", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const periodText = (fb: ProjectFeedbackEntry) => {
+    if (fb.periodFrom && fb.periodTo) return `${formatDisplayDate(fb.periodFrom)} to ${formatDisplayDate(fb.periodTo)}`;
+    if (fb.periodFrom) return `From ${formatDisplayDate(fb.periodFrom)}`;
+    if (fb.periodTo) return `Until ${formatDisplayDate(fb.periodTo)}`;
+    return "";
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardTitle className="text-lg flex items-center">
+          <MessageSquare className="h-5 w-5 mr-2" />
+          Client Feedback
+        </CardTitle>
+        {canAdd && (
+          <Button size="sm" onClick={openAdd}>
+            <Plus className="h-4 w-4 mr-2" />
+            Add Feedback
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading feedback...</p>
+        ) : feedbackList.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No feedback recorded yet.</p>
+        ) : (
+          <div className="space-y-3">
+            {feedbackList.map((fb) => (
+              <div key={fb.id} className="border rounded-lg p-4 space-y-2">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <Badge variant="secondary">{APPRAISAL_TYPE_LABELS[fb.appraisalType] ?? fb.appraisalType}</Badge>
+                      {periodText(fb) && <span className="text-xs text-muted-foreground">{periodText(fb)}</span>}
+                    </div>
+                    <p className="text-sm whitespace-pre-wrap">{fb.feedback}</p>
+                    {fb.hasAttachment && (
+                      <a
+                        href={`/api/projects/${projectId}/feedback/${fb.id}/attachment`}
+                        className="inline-flex items-center gap-1 mt-2 text-sm text-blue-600 hover:underline"
+                      >
+                        <Download className="h-4 w-4" />
+                        {fb.attachmentOriginalName || "Signed form"}
+                      </a>
+                    )}
+                  </div>
+                  {canEditDelete(fb) && (
+                    <div className="flex gap-1 ml-2 shrink-0">
+                      <Button variant="ghost" size="sm" onClick={() => openEdit(fb)} className="h-8 w-8 p-0">
+                        <Edit className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          if (confirm("Are you sure you want to delete this feedback?")) {
+                            deleteMutation.mutate(fb.id);
+                          }
+                        }}
+                        className="h-8 w-8 p-0 text-red-600 hover:text-red-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
+                  <Users className="h-3 w-3" />
+                  <span>{fb.createdByUsername}</span>
+                  <span className="mx-1">-</span>
+                  <Calendar className="h-3 w-3" />
+                  <span>{new Date(fb.createdAt).toLocaleString()}</span>
+                  {fb.updatedAt && fb.updatedAt !== fb.createdAt && <span className="italic">(edited)</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editing ? "Edit Feedback" : "Add Feedback"}</DialogTitle>
+            <DialogDescription>Record the client's appraisal and attach the signed feedback form.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Appraisal Type *</Label>
+              <Select
+                value={form.appraisalType}
+                onValueChange={(value) => setForm({ ...form, appraisalType: value as ProjectFeedbackEntry["appraisalType"] })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="interim">Interim</SelectItem>
+                  <SelectItem value="completion">Completion</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <Label>Period From</Label>
+                <Input type="date" value={form.periodFrom} onChange={(e) => setForm({ ...form, periodFrom: e.target.value })} />
+              </div>
+              <div>
+                <Label>Period To</Label>
+                <Input type="date" value={form.periodTo} onChange={(e) => setForm({ ...form, periodTo: e.target.value })} />
+              </div>
+            </div>
+            {periodInvalid && <p className="text-sm text-red-600">Period from must be on or before period to.</p>}
+            <div>
+              <Label>Feedback *</Label>
+              <Textarea
+                value={form.feedback}
+                onChange={(e) => setForm({ ...form, feedback: e.target.value })}
+                placeholder="Summarise the client's feedback..."
+                rows={4}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Signed Form (PDF or image)</Label>
+              {editing?.hasAttachment && !attachment && (
+                <div className="flex items-center gap-2 text-sm">
+                  <FileText className="h-4 w-4 shrink-0" />
+                  <span className={removeAttachment ? "line-through text-muted-foreground" : ""}>
+                    {editing.attachmentOriginalName}
+                  </span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setRemoveAttachment(!removeAttachment)}>
+                    {removeAttachment ? "Keep" : "Remove"}
+                  </Button>
+                </div>
+              )}
+              <Input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,application/pdf,image/*"
+                onChange={(e) => setAttachment(e.target.files?.[0] ?? null)}
+              />
+              {editing?.hasAttachment && (
+                <p className="text-xs text-muted-foreground">Choosing a file replaces the current one.</p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => saveMutation.mutate()}
+                disabled={!form.feedback.trim() || periodInvalid || saveMutation.isPending}
+              >
+                {saveMutation.isPending ? "Saving..." : editing ? "Save" : "Add Feedback"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
 
 export default function ProjectDetail() {
   const [, setLocation] = useLocation();
@@ -3675,6 +3961,10 @@ export default function ProjectDetail() {
             <span className="hidden sm:inline">Work Remaining</span>
             <span className="sm:hidden">Work</span>
           </TabsTrigger>
+          <TabsTrigger value="feedback" className="flex items-center justify-center text-xs sm:text-sm p-2">
+            <MessageSquare className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
+            Feedback
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="activities">
@@ -6394,6 +6684,10 @@ export default function ProjectDetail() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="feedback">
+          <ProjectFeedbackTab projectId={project.id} user={user} />
         </TabsContent>
       </Tabs>
 

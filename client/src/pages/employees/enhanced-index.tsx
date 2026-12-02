@@ -199,6 +199,12 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editFeedbackText, setEditFeedbackText] = useState("");
   const [editProjectId, setEditProjectId] = useState<string>("");
+  // Signed form: one PDF or image per entry. On edit, a new file replaces the
+  // current one and "remove" clears it; neither leaves it as it is.
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachmentInputKey, setAttachmentInputKey] = useState(0);
+  const [editAttachment, setEditAttachment] = useState<File | null>(null);
+  const [editRemoveAttachment, setEditRemoveAttachment] = useState(false);
 
   const { data: feedbackList = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/employees", employeeId, "feedback"],
@@ -214,12 +220,13 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
 
   const createMutation = useMutation({
     mutationFn: async () => {
+      const body = new FormData();
+      body.append("feedback", feedbackText);
+      if (selectedProjectId && selectedProjectId !== "none") body.append("projectId", selectedProjectId);
+      if (attachment) body.append("attachment", attachment);
       const res = await apiRequest(`/api/employees/${employeeId}/feedback`, {
         method: "POST",
-        body: {
-          feedback: feedbackText,
-          projectId: selectedProjectId && selectedProjectId !== "none" ? parseInt(selectedProjectId) : null,
-        },
+        body,
       });
       return res.json();
     },
@@ -227,6 +234,8 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
       queryClient.invalidateQueries({ queryKey: ["/api/employees", employeeId, "feedback"] });
       setFeedbackText("");
       setSelectedProjectId("");
+      setAttachment(null);
+      setAttachmentInputKey((k) => k + 1);
       toast({ title: "Feedback added successfully" });
     },
     onError: (error: any) => {
@@ -236,12 +245,14 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
 
   const updateMutation = useMutation({
     mutationFn: async (id: number) => {
+      const body = new FormData();
+      body.append("feedback", editFeedbackText);
+      if (editProjectId && editProjectId !== "none") body.append("projectId", editProjectId);
+      if (editAttachment) body.append("attachment", editAttachment);
+      else if (editRemoveAttachment) body.append("removeAttachment", "true");
       const res = await apiRequest(`/api/employees/feedback/${id}`, {
         method: "PUT",
-        body: {
-          feedback: editFeedbackText,
-          projectId: editProjectId && editProjectId !== "none" ? parseInt(editProjectId) : null,
-        },
+        body,
       });
       return res.json();
     },
@@ -278,6 +289,8 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
     setEditingId(fb.id);
     setEditFeedbackText(fb.feedback);
     setEditProjectId(fb.projectId ? String(fb.projectId) : "");
+    setEditAttachment(null);
+    setEditRemoveAttachment(false);
   };
 
   return (
@@ -306,6 +319,15 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
               onChange={(e) => setFeedbackText(e.target.value)}
               placeholder="Enter feedback for this employee..."
               rows={3}
+            />
+          </div>
+          <div>
+            <Label>Signed Form (Optional, PDF or image)</Label>
+            <Input
+              key={attachmentInputKey}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,application/pdf,image/*"
+              onChange={(e) => setAttachment(e.target.files?.[0] ?? null)}
             />
           </div>
           <Button
@@ -351,6 +373,33 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
                           rows={3}
                         />
                       </div>
+                      <div className="space-y-2">
+                        <Label>Signed Form (PDF or image)</Label>
+                        {fb.hasAttachment && !editAttachment && (
+                          <div className="flex items-center gap-2 text-sm">
+                            <FileText className="h-4 w-4 shrink-0" />
+                            <span className={editRemoveAttachment ? "line-through text-muted-foreground" : ""}>
+                              {fb.attachmentOriginalName}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setEditRemoveAttachment(!editRemoveAttachment)}
+                            >
+                              {editRemoveAttachment ? "Keep" : "Remove"}
+                            </Button>
+                          </div>
+                        )}
+                        <Input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,application/pdf,image/*"
+                          onChange={(e) => setEditAttachment(e.target.files?.[0] ?? null)}
+                        />
+                        {fb.hasAttachment && (
+                          <p className="text-xs text-muted-foreground">Choosing a file replaces the current one.</p>
+                        )}
+                      </div>
                       <div className="flex gap-2">
                         <Button
                           size="sm"
@@ -380,6 +429,15 @@ function EmployeeFeedbackTab({ employeeId, user }: { employeeId: number; user: a
                             </Badge>
                           )}
                           <p className="text-sm whitespace-pre-wrap">{fb.feedback}</p>
+                          {fb.hasAttachment && (
+                            <a
+                              href={`/api/employees/feedback/${fb.id}/attachment`}
+                              className="inline-flex items-center gap-1 mt-2 text-sm text-blue-600 hover:underline"
+                            >
+                              <Download className="h-4 w-4" />
+                              {fb.attachmentOriginalName || "Signed form"}
+                            </a>
+                          )}
                         </div>
                         {canEditDelete(fb) && (
                           <div className="flex gap-1 ml-2 shrink-0">

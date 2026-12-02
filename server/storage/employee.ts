@@ -1204,6 +1204,9 @@ export class EmployeeStorage extends SupplierStorage {
         employeeId: employeeFeedback.employeeId,
         projectId: employeeFeedback.projectId,
         feedback: employeeFeedback.feedback,
+        attachmentPath: employeeFeedback.attachmentPath,
+        attachmentOriginalName: employeeFeedback.attachmentOriginalName,
+        attachmentMimeType: employeeFeedback.attachmentMimeType,
         createdById: employeeFeedback.createdById,
         createdAt: employeeFeedback.createdAt,
         updatedAt: employeeFeedback.updatedAt,
@@ -1227,7 +1230,16 @@ export class EmployeeStorage extends SupplierStorage {
 
   async updateEmployeeFeedback(
     id: number,
-    data: { feedback: string; projectId: number | null },
+    data: Partial<
+      Pick<
+        InsertEmployeeFeedback,
+        | "feedback"
+        | "projectId"
+        | "attachmentPath"
+        | "attachmentOriginalName"
+        | "attachmentMimeType"
+      >
+    >,
   ): Promise<EmployeeFeedback | undefined> {
     const [result] = await db
       .update(employeeFeedback)

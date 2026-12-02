@@ -2140,6 +2140,12 @@ export const employeeFeedback = pgTable("employee_feedback", {
     .references(() => employees.id),
   projectId: integer("project_id").references(() => projects.id),
   feedback: text("feedback").notNull(),
+  // Optional signed form (PDF or image). The path is relative to the app's
+  // working directory and is never sent to the browser; the file is fetched
+  // through the authenticated download route.
+  attachmentPath: text("attachment_path"),
+  attachmentOriginalName: text("attachment_original_name"),
+  attachmentMimeType: text("attachment_mime_type"),
   createdById: integer("created_by_id")
     .notNull()
     .references(() => users.id),
@@ -2158,6 +2164,41 @@ export type EmployeeFeedback = typeof employeeFeedback.$inferSelect;
 export type InsertEmployeeFeedback = z.infer<
   typeof insertEmployeeFeedbackSchema
 >;
+
+// Project Feedback: the client's appraisal of the job (the on-board "Project
+// Feedback Form", signed by the vessel's appraiser). Free text plus the signed
+// form as an attachment; the form's ratings are not stored as fields.
+export const PROJECT_APPRAISAL_TYPES = ["interim", "completion"] as const;
+export type ProjectAppraisalType = (typeof PROJECT_APPRAISAL_TYPES)[number];
+
+export const projectFeedback = pgTable("project_feedback", {
+  id: serial("id").primaryKey(),
+  projectId: integer("project_id")
+    .notNull()
+    .references(() => projects.id),
+  appraisalType: text("appraisal_type").notNull(), // interim, completion
+  periodFrom: date("period_from"),
+  periodTo: date("period_to"),
+  feedback: text("feedback").notNull(),
+  attachmentPath: text("attachment_path"),
+  attachmentOriginalName: text("attachment_original_name"),
+  attachmentMimeType: text("attachment_mime_type"),
+  createdById: integer("created_by_id")
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const insertProjectFeedbackSchema = createInsertSchema(projectFeedback, {
+  appraisalType: z.enum(PROJECT_APPRAISAL_TYPES),
+}).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type ProjectFeedback = typeof projectFeedback.$inferSelect;
+export type InsertProjectFeedback = z.infer<typeof insertProjectFeedbackSchema>;
 
 // Exchange Rate schemas and types
 export const insertExchangeRateSchema = createInsertSchema(exchangeRates).omit({
