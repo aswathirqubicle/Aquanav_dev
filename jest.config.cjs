@@ -45,6 +45,7 @@ module.exports = {
     '<rootDir>/server/employee-date-of-birth.test.ts',
     '<rootDir>/server/email-validation.test.ts',
     '<rootDir>/server/vessel-finder-status.test.ts',
+    '<rootDir>/server/invoice-edit-permissions.test.ts',
   ],
 
   transform: {

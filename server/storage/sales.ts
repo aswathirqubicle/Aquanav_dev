@@ -1132,6 +1132,9 @@ export class SalesStorage extends LedgerStorage {
           // the details dialog is fed from these rows, and it shows which
           // quotation the invoice came from.
           quotationNumber: salesQuotations.quotationNumber,
+          // With quotationId, tells the page whether finance may edit the
+          // invoice after approval (shared/invoice-edit-permissions).
+          recurringScheduleId: salesInvoices.recurringScheduleId,
           status: salesInvoices.status,
           invoiceDate: salesInvoices.invoiceDate,
           dueDate: salesInvoices.dueDate,
