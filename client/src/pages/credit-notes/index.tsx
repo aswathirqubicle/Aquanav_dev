@@ -21,6 +21,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CustomPagination } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
@@ -889,6 +891,8 @@ export default function CreditNotesIndex() {
   const [editingCreditNote, setEditingCreditNote] = useState<any>(null);
   const [viewingCreditNote, setViewingCreditNote] = useState<any>(null);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   // Dismissing either dialog by any route — the X, Escape, a click on the
   // overlay, or the form's Cancel button — must leave nothing behind for the
@@ -1080,6 +1084,16 @@ export default function CreditNotesIndex() {
     );
   };
 
+  // /api/credit-notes returns the whole list, so page it here. The page is
+  // clamped so deleting the last row on the last page doesn't leave an empty
+  // table behind.
+  const creditNotesTotalPages = Math.max(1, Math.ceil(creditNotes.length / rowsPerPage));
+  const creditNotesPage = Math.min(currentPage, creditNotesTotalPages);
+  const paginatedCreditNotes = creditNotes.slice(
+    (creditNotesPage - 1) * rowsPerPage,
+    creditNotesPage * rowsPerPage,
+  );
+
   if (creditNotesLoading || customersLoading) {
     return <div>Loading...</div>;
   }
@@ -1145,7 +1159,7 @@ export default function CreditNotesIndex() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {creditNotes.map((creditNote: any) => (
+                {paginatedCreditNotes.map((creditNote: any) => (
                   /* The whole row opens the detail dialog. role/tabIndex/
                      onKeyDown keep it reachable without a mouse; every button
                      inside stops propagation so acting on it does not also
@@ -1292,6 +1306,23 @@ export default function CreditNotesIndex() {
             {creditNotes.length === 0 && (
               <div className="text-center py-8 text-gray-500">
                 No credit notes found. Create your first credit note to get started.
+              </div>
+            )}
+
+            {creditNotes.length > 0 && (
+              <div className="pt-4 mt-4 border-t flex flex-col sm:flex-row items-center justify-between gap-3">
+                <RowsPerPageSelect
+                  value={rowsPerPage}
+                  onChange={(rows) => {
+                    setRowsPerPage(rows);
+                    setCurrentPage(1);
+                  }}
+                />
+                <CustomPagination
+                  currentPage={creditNotesPage}
+                  totalPages={creditNotesTotalPages}
+                  onPageChange={setCurrentPage}
+                />
               </div>
             )}
           </CardContent>

@@ -99,6 +99,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 import {
   DOC_CARD,
   DOC_CARD_HEAD,
@@ -315,7 +316,7 @@ export default function SalesInvoicesPage() {
 
   // Pagination state
   const [invoicesCurrentPage, setInvoicesCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -1394,6 +1395,7 @@ export default function SalesInvoicesPage() {
   };
 
   const totalInvoicesPages = invoicesResponse?.pagination?.totalPages || 1;
+  const totalInvoices = invoicesResponse?.pagination?.total ?? 0;
   const paginatedInvoices = invoices;
 
   useEffect(() => {
@@ -2719,67 +2721,76 @@ export default function SalesInvoicesPage() {
         )}
 
         {/* Invoices Pagination */}
-        {totalInvoicesPages > 1 && (
-          <div className="flex justify-center mt-6">
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (invoicesCurrentPage > 1) {
-                        startTransition(() =>
-                          setInvoicesCurrentPage(invoicesCurrentPage - 1),
-                        );
-                      }
-                    }}
-                    className={
-                      invoicesCurrentPage <= 1
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-
-                {Array.from(
-                  { length: totalInvoicesPages },
-                  (_, i) => i + 1,
-                ).map((page) => (
-                  <PaginationItem key={page}>
-                    <PaginationLink
+        {totalInvoices > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-6">
+            <RowsPerPageSelect
+              value={itemsPerPage}
+              onChange={(rows) => {
+                setItemsPerPage(rows);
+                setInvoicesCurrentPage(1);
+              }}
+            />
+            {totalInvoicesPages > 1 && (
+              <Pagination className="mx-0 w-auto">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
                       href="#"
                       onClick={(e) => {
                         e.preventDefault();
-                        startTransition(() => setInvoicesCurrentPage(page));
+                        if (invoicesCurrentPage > 1) {
+                          startTransition(() =>
+                            setInvoicesCurrentPage(invoicesCurrentPage - 1),
+                          );
+                        }
                       }}
-                      isActive={page === invoicesCurrentPage}
-                    >
-                      {page}
-                    </PaginationLink>
-                  </PaginationItem>
-                ))}
-
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      if (invoicesCurrentPage < totalInvoicesPages) {
-                        startTransition(() =>
-                          setInvoicesCurrentPage(invoicesCurrentPage + 1),
-                        );
+                      className={
+                        invoicesCurrentPage <= 1
+                          ? "pointer-events-none opacity-50"
+                          : ""
                       }
-                    }}
-                    className={
-                      invoicesCurrentPage >= totalInvoicesPages
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+                    />
+                  </PaginationItem>
+
+                  {Array.from(
+                    { length: totalInvoicesPages },
+                    (_, i) => i + 1,
+                  ).map((page) => (
+                    <PaginationItem key={page}>
+                      <PaginationLink
+                        href="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          startTransition(() => setInvoicesCurrentPage(page));
+                        }}
+                        isActive={page === invoicesCurrentPage}
+                      >
+                        {page}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ))}
+
+                  <PaginationItem>
+                    <PaginationNext
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (invoicesCurrentPage < totalInvoicesPages) {
+                          startTransition(() =>
+                            setInvoicesCurrentPage(invoicesCurrentPage + 1),
+                          );
+                        }
+                      }}
+                      className={
+                        invoicesCurrentPage >= totalInvoicesPages
+                          ? "pointer-events-none opacity-50"
+                          : ""
+                      }
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            )}
           </div>
         )}
       </div>
