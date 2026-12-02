@@ -20,6 +20,10 @@ import {
   recordDocumentEdit,
 } from "../lib/document-edit-history";
 import { salesInvoices } from "@shared/schema";
+import {
+  canEditSalesInvoice,
+  NON_DRAFT_EDIT_FORBIDDEN_MESSAGE,
+} from "@shared/invoice-edit-permissions";
 import { storage } from "../storage";
 import { upload } from "../middleware/upload";
 
@@ -92,40 +96,47 @@ salesInvoicesRoutes.put(
       if (!existingInvoice) {
         return res.status(404).json({ message: "Invoice not found" });
       }
-      const isAdmin = req.session.userRole === "admin";
-      // Editable only in the pre-payment part of the lifecycle. partially_paid /
-      // paid are excluded because a payment has been recorded (see the
-      // paidAmount guard below); cancelled / rejected are terminal.
-      const editableStatuses = [
-        "draft",
-        "pending_approval",
-        "approved",
-        "unpaid",
-        "overdue",
-      ];
-      if (!editableStatuses.includes(existingInvoice.status)) {
-        return res.status(400).json({
-          message: "This invoice cannot be edited in its current status",
-        });
-      }
-      // Known bug fix: once ANY payment is recorded against the invoice it must
-      // not be editable. Status alone isn't enough (an overdue invoice can carry
-      // a partial payment), so gate on the recorded amount.
-      if (parseFloat(existingInvoice.paidAmount || "0") > 0) {
-        return res.status(400).json({
-          message:
-            "This invoice has recorded payments and can no longer be edited",
-        });
-      }
-      if (existingInvoice.status !== "draft" && !isAdmin) {
+      // Status, payment and role rules live in one shared helper so the
+      // page's Edit buttons and this handler cannot drift apart. Judged on the
+      // PERSISTED row, never req.body.
+      //  - Editable only in the pre-payment part of the lifecycle;
+      //    partially_paid / paid carry a payment, cancelled / rejected are
+      //    terminal.
+      //  - Known bug fix: once ANY payment is recorded the invoice must not be
+      //    editable. Status alone isn't enough (an overdue invoice can carry a
+      //    partial payment), so the helper gates on the recorded amount.
+      //  - Non-draft edits are admin-only, except that finance may edit
+      //    auto-generated invoices (from a recurring schedule or a quotation).
+      const editDecision = canEditSalesInvoice({
+        role: req.session.userRole,
+        status: existingInvoice.status,
+        paidAmount: existingInvoice.paidAmount,
+        recurringScheduleId: existingInvoice.recurringScheduleId,
+        quotationId: existingInvoice.quotationId,
+      });
+      if (!editDecision.allowed) {
+        if (editDecision.reason === "status") {
+          return res.status(400).json({
+            message: "This invoice cannot be edited in its current status",
+          });
+        }
+        if (editDecision.reason === "paid") {
+          return res.status(400).json({
+            message:
+              "This invoice has recorded payments and can no longer be edited",
+          });
+        }
         return res
           .status(403)
-          .json({ message: "Only admin can edit non-draft invoices" });
+          .json({ message: NON_DRAFT_EDIT_FORBIDDEN_MESSAGE });
       }
       const {
         editNote,
         status: _status,
         paidAmount: _paidAmount,
+        // Set only by the recurring job. Never taken from a client: it is one
+        // of the markers that let finance edit an approved invoice.
+        recurringScheduleId: _recurringScheduleId,
         ...invoiceData
       } = req.body;
       // An edit note and an edit-history entry are required only once the
@@ -436,7 +447,11 @@ salesInvoicesRoutes.post(
   requireRole(["admin", "finance"]),
   async (req, res) => {
     try {
-      const invoiceData = req.body;
+      // recurringScheduleId is set only by the recurring job, never by a
+      // client: it is one of the markers that let finance edit an approved
+      // invoice.
+      const { recurringScheduleId: _recurringScheduleId, ...invoiceData } =
+        req.body;
 
       const currencyError = await checkCustomerDocumentCurrency(
         invoiceData.customerId,
