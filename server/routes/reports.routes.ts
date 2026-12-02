@@ -2,9 +2,19 @@ import { Router } from "express";
 import { dailyActivities } from "../../migrations/schema";
 import { db } from "../db";
 import {
+  and,
   desc,
   eq,
+  gte,
+  lte,
+  sql,
 } from "drizzle-orm";
+import {
+  projects,
+  users,
+  vesselFinderUsageLog,
+} from "@shared/schema";
+import { parseVesselFinderUsageFilters } from "../lib/vessel-finder-status";
 import {
   requireAuth,
   requireRole,
@@ -340,6 +350,110 @@ reportsRoutes.get(
       res
         .status(500)
         .json({ message: "Failed to load employee readiness report" });
+    }
+  },
+);
+
+/**
+ * VesselFinder usage — one row per real call to VesselFinder /vessels from the
+ * project Live Location tab (cache hits and sample data are not calls).
+ *
+ * Counts only: credits are not computed here; the live balance is on Settings.
+ * History starts when migration 0089 was applied. Same audience as the other
+ * project reports.
+ */
+const VESSEL_FINDER_USAGE_ROW_LIMIT = 1000;
+
+reportsRoutes.get(
+  "/api/reports/vessel-finder-usage",
+  requireAuth,
+  requireRole(["admin", "project_manager", "finance"]),
+  async (req, res) => {
+    try {
+      const filters = parseVesselFinderUsageFilters(
+        req.query as Record<string, unknown>,
+      );
+      const log = vesselFinderUsageLog;
+
+      const conditions = [];
+      if (filters.dateFrom) conditions.push(gte(log.calledAt, filters.dateFrom));
+      if (filters.dateTo) conditions.push(lte(log.calledAt, filters.dateTo));
+      if (filters.projectId) conditions.push(eq(log.projectId, filters.projectId));
+      if (filters.userId) conditions.push(eq(log.userId, filters.userId));
+      const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+      // The linked employee's name when there is one, else the username. A
+      // subquery rather than a join, so a user linked to two employee records
+      // cannot duplicate rows.
+      const userName = sql<string | null>`coalesce(
+        (select nullif(trim(e.first_name || ' ' || e.last_name), '')
+           from employees e where e.user_id = ${log.userId}
+           order by e.id limit 1),
+        ${users.username})`;
+
+      const rows = await db
+        .select({
+          id: log.id,
+          calledAt: log.calledAt,
+          imo: log.imo,
+          source: log.source,
+          success: log.success,
+          recordsReturned: log.recordsReturned,
+          errorMessage: log.errorMessage,
+          projectId: log.projectId,
+          projectTitle: projects.title,
+          vesselName: projects.vesselName,
+          userId: log.userId,
+          userName,
+        })
+        .from(log)
+        .leftJoin(projects, eq(projects.id, log.projectId))
+        .leftJoin(users, eq(users.id, log.userId))
+        .where(where)
+        .orderBy(desc(log.calledAt), desc(log.id))
+        // Bounded like the email log; the totals below cover every match.
+        .limit(VESSEL_FINDER_USAGE_ROW_LIMIT);
+
+      const [totals] = await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          successful: sql<number>`(count(*) filter (where ${log.success}))::int`,
+          failed: sql<number>`(count(*) filter (where not ${log.success}))::int`,
+          terrestrial: sql<number>`(count(*) filter (where ${log.source} = 'terrestrial'))::int`,
+          satellite: sql<number>`(count(*) filter (where ${log.source} = 'satellite'))::int`,
+        })
+        .from(log)
+        .where(where);
+
+      // Filter choices: only people and projects that appear in the log, so
+      // the page needs no access to the full user or project lists.
+      const userOptions = await db
+        .selectDistinct({ id: log.userId, name: userName })
+        .from(log)
+        .innerJoin(users, eq(users.id, log.userId));
+      const projectOptions = await db
+        .selectDistinct({ id: log.projectId, title: projects.title })
+        .from(log)
+        .innerJoin(projects, eq(projects.id, log.projectId));
+
+      res.json({
+        rows,
+        totals,
+        truncated: rows.length === VESSEL_FINDER_USAGE_ROW_LIMIT,
+        filterOptions: {
+          users: userOptions.sort((a, b) =>
+            String(a.name ?? "").localeCompare(String(b.name ?? "")),
+          ),
+          projects: projectOptions.sort((a, b) =>
+            String(a.title ?? "").localeCompare(String(b.title ?? "")),
+          ),
+        },
+      });
+    } catch (error) {
+      console.error("VesselFinder usage report error:", error);
+      res
+        .status(500)
+        .json({ message: "Failed to load VesselFinder usage report" });
     }
   },
 );
