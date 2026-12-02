@@ -58,6 +58,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 import { Autocomplete } from "@/components/ui/autocomplete";
 import { computeDocumentTotals } from "@shared/document-totals";
 // Proforma Invoice Schema
@@ -221,7 +222,7 @@ export default function ProformaInvoicesIndex() {
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -1892,52 +1893,61 @@ export default function ProformaInvoicesIndex() {
       )}
 
       {/* Pagination */}
-      {filteredProformas.length > itemsPerPage && (
-        <div className="flex justify-center mt-6">
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (currentPage > 1) {
-                      startTransition(() => setCurrentPage(currentPage - 1));
-                    }
-                  }}
-                  className={currentPage <= 1 ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <PaginationItem key={page}>
-                  <PaginationLink
+      {filteredProformas.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-6">
+          <RowsPerPageSelect
+            value={itemsPerPage}
+            onChange={(rows) => {
+              setItemsPerPage(rows);
+              setCurrentPage(1);
+            }}
+          />
+          {totalPages > 1 && (
+            <Pagination className="mx-0 w-auto">
+              <PaginationContent>
+                <PaginationItem>
+                  <PaginationPrevious
                     href="#"
                     onClick={(e) => {
                       e.preventDefault();
-                      startTransition(() => setCurrentPage(page));
+                      if (currentPage > 1) {
+                        startTransition(() => setCurrentPage(currentPage - 1));
+                      }
                     }}
-                    isActive={page === currentPage}
-                  >
-                    {page}
-                  </PaginationLink>
+                    className={currentPage <= 1 ? "pointer-events-none opacity-50" : ""}
+                  />
                 </PaginationItem>
-              ))}
 
-              <PaginationItem>
-                <PaginationNext
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (currentPage < totalPages) {
-                      startTransition(() => setCurrentPage(currentPage + 1));
-                    }
-                  }}
-                  className={currentPage >= totalPages ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                  <PaginationItem key={page}>
+                    <PaginationLink
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        startTransition(() => setCurrentPage(page));
+                      }}
+                      isActive={page === currentPage}
+                    >
+                      {page}
+                    </PaginationLink>
+                  </PaginationItem>
+                ))}
+
+                <PaginationItem>
+                  <PaginationNext
+                    href="#"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (currentPage < totalPages) {
+                        startTransition(() => setCurrentPage(currentPage + 1));
+                      }
+                    }}
+                    className={currentPage >= totalPages ? "pointer-events-none opacity-50" : ""}
+                  />
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
+          )}
         </div>
       )}
 

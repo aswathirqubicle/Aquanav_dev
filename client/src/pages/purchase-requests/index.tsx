@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CustomPagination } from "@/components/ui/pagination";
+import { RowsPerPageSelect, DEFAULT_ROWS_PER_PAGE } from "@/components/RowsPerPageSelect";
 import { useAuth } from "@/hooks/use-auth";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useToast } from "@/hooks/use-toast";
@@ -89,7 +90,7 @@ export default function PurchaseRequestsIndex() {
   const [startDateFilter, setStartDateFilter] = useState("");
   const [endDateFilter, setEndDateFilter] = useState("");
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const [limit, setLimit] = useState(DEFAULT_ROWS_PER_PAGE);
   const debouncedSearch = useDebounce(searchQuery, 500);
 
   const [formData, setFormData] = useState({
@@ -827,8 +828,15 @@ export default function PurchaseRequestsIndex() {
               </>
             )}
           </CardContent>
-          {pagination && pagination.totalPages > 1 && (
-            <div className="p-4 border-t">
+          {pagination && pagination.total > 0 && (
+            <div className="p-4 border-t flex flex-col sm:flex-row items-center justify-between gap-3">
+              <RowsPerPageSelect
+                value={limit}
+                onChange={(rows) => {
+                  setLimit(rows);
+                  setPage(1);
+                }}
+              />
               <CustomPagination
                 currentPage={page}
                 totalPages={pagination.totalPages}
