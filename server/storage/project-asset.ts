@@ -17,9 +17,11 @@ import {
   Employee,
   InsertDailyActivity,
   InsertProject,
+  InsertProjectFeedback,
   InsertProjectPhoto,
   InsertProjectPhotoGroup,
   Project,
+  ProjectFeedback,
   ProjectPhoto,
   ProjectPhotoGroup,
   Reimbursement,
@@ -43,6 +45,7 @@ import {
   projectConsumableItems,
   projectConsumables,
   projectEmployees,
+  projectFeedback,
   GENERAL_PHOTO_LOCATION,
   projectPhotoGroups,
   projectPhotos,
@@ -4009,5 +4012,66 @@ export class ProjectAssetStorage extends InventoryStorage {
       });
       throw error;
     }
+  }
+
+  // ─── Project feedback (client appraisals) ──────────────────────────────────
+  async getProjectFeedback(projectId: number): Promise<any[]> {
+    return db
+      .select({
+        id: projectFeedback.id,
+        projectId: projectFeedback.projectId,
+        appraisalType: projectFeedback.appraisalType,
+        periodFrom: projectFeedback.periodFrom,
+        periodTo: projectFeedback.periodTo,
+        feedback: projectFeedback.feedback,
+        attachmentPath: projectFeedback.attachmentPath,
+        attachmentOriginalName: projectFeedback.attachmentOriginalName,
+        attachmentMimeType: projectFeedback.attachmentMimeType,
+        createdById: projectFeedback.createdById,
+        createdAt: projectFeedback.createdAt,
+        updatedAt: projectFeedback.updatedAt,
+        createdByUsername: users.username,
+      })
+      .from(projectFeedback)
+      .leftJoin(users, eq(projectFeedback.createdById, users.id))
+      .where(eq(projectFeedback.projectId, projectId))
+      .orderBy(desc(projectFeedback.createdAt));
+  }
+
+  async getProjectFeedbackById(
+    id: number,
+  ): Promise<ProjectFeedback | undefined> {
+    const [result] = await db
+      .select()
+      .from(projectFeedback)
+      .where(eq(projectFeedback.id, id));
+    return result;
+  }
+
+  async createProjectFeedback(
+    data: InsertProjectFeedback,
+  ): Promise<ProjectFeedback> {
+    const [result] = await db.insert(projectFeedback).values(data).returning();
+    return result;
+  }
+
+  async updateProjectFeedback(
+    id: number,
+    data: Partial<Omit<InsertProjectFeedback, "projectId" | "createdById">>,
+  ): Promise<ProjectFeedback | undefined> {
+    const [result] = await db
+      .update(projectFeedback)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(projectFeedback.id, id))
+      .returning();
+    return result;
+  }
+
+  async deleteProjectFeedback(id: number): Promise<boolean> {
+    const result = await db
+      .delete(projectFeedback)
+      .where(eq(projectFeedback.id, id))
+      .returning();
+    return result.length > 0;
   }
 }

@@ -31,6 +31,16 @@ import {
 import { findExpiringDocumentWarnings } from "../notifications/expiry-check";
 import { generateTemporaryPassword } from "../lib/temp-password";
 import { sendWelcomeEmail } from "../notifications/welcome";
+import {
+  NO_ATTACHMENT,
+  acceptFeedbackAttachment,
+  attachmentColumnsFrom,
+  discardUpload,
+  removeStoredFile,
+  sendFeedbackAttachment,
+  toClientFeedback,
+} from "../lib/feedback-attachment";
+import { isTrueFlag, parseEmployeeFeedbackBody } from "../lib/feedback-input";
 
 export const employeesRoutes = Router();
 
@@ -823,15 +833,51 @@ employeesRoutes.get(
 );
 
 // Employee Feedback routes
+//
+// Admin and project managers read all feedback. Admin edits or deletes any
+// entry; a project manager only their own. POST and PUT take JSON or
+// multipart with one optional "attachment" (the signed form, PDF or image).
+// On PUT: a new file replaces the attachment, removeAttachment=true clears it,
+// and neither leaves it as it is.
+const FEEDBACK_MANAGERS = ["admin", "project_manager"];
+
+// Runs before multer so a refused edit never leaves a file on disk.
+const loadOwnEmployeeFeedback =
+  (action: "edit" | "delete") => async (req: any, res: any, next: any) => {
+    try {
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid feedback ID" });
+      }
+      const existing = await storage.getEmployeeFeedbackById(id);
+      if (!existing) {
+        return res.status(404).json({ message: "Feedback not found" });
+      }
+      if (
+        req.session.userRole === "project_manager" &&
+        existing.createdById !== req.session.userId
+      ) {
+        return res
+          .status(403)
+          .json({ message: `You can only ${action} your own feedback` });
+      }
+      res.locals.feedback = existing;
+      next();
+    } catch (error) {
+      console.error("Error checking employee feedback access:", error);
+      res.status(500).json({ message: "Failed to check feedback access" });
+    }
+  };
+
 employeesRoutes.get(
   "/api/employees/:employeeId/feedback",
   requireAuth,
-  requireRole(["admin", "project_manager"]),
+  requireRole(FEEDBACK_MANAGERS),
   async (req, res) => {
     try {
       const employeeId = parseInt(req.params.employeeId);
       const feedback = await storage.getEmployeeFeedback(employeeId);
-      res.json(feedback);
+      res.json(feedback.map(toClientFeedback));
     } catch (error) {
       console.error("Error fetching employee feedback:", error);
       res.status(500).json({ message: "Failed to fetch feedback" });
@@ -839,25 +885,54 @@ employeesRoutes.get(
   },
 );
 
+employeesRoutes.get(
+  "/api/employees/feedback/:id/attachment",
+  requireAuth,
+  requireRole(FEEDBACK_MANAGERS),
+  async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid feedback ID" });
+      }
+      const existing = await storage.getEmployeeFeedbackById(id);
+      if (!existing) {
+        return res.status(404).json({ message: "Feedback not found" });
+      }
+      sendFeedbackAttachment(res, existing);
+    } catch (error) {
+      console.error("Error downloading employee feedback attachment:", error);
+      res.status(500).json({ message: "Failed to download attachment" });
+    }
+  },
+);
+
 employeesRoutes.post(
   "/api/employees/:employeeId/feedback",
   requireAuth,
-  requireRole(["admin", "project_manager"]),
+  requireRole(FEEDBACK_MANAGERS),
+  acceptFeedbackAttachment,
   async (req, res) => {
     try {
       const employeeId = parseInt(req.params.employeeId);
-      const { feedback, projectId } = req.body;
-      if (!feedback || !feedback.trim()) {
-        return res.status(400).json({ message: "Feedback text is required" });
+      if (isNaN(employeeId)) {
+        discardUpload(req);
+        return res.status(400).json({ message: "Invalid employee ID" });
+      }
+      const parsed = parseEmployeeFeedbackBody(req.body);
+      if (!parsed.ok) {
+        discardUpload(req);
+        return res.status(400).json({ message: parsed.message });
       }
       const result = await storage.createEmployeeFeedback({
         employeeId,
-        feedback: feedback.trim(),
-        projectId: projectId || null,
-        createdById: req.session.userId,
+        ...parsed.value,
+        ...(req.file ? attachmentColumnsFrom(req.file) : NO_ATTACHMENT),
+        createdById: req.session.userId!,
       });
-      res.status(201).json(result);
+      res.status(201).json(toClientFeedback(result));
     } catch (error) {
+      discardUpload(req);
       console.error("Error creating employee feedback:", error);
       res.status(500).json({ message: "Failed to create feedback" });
     }
@@ -867,32 +942,38 @@ employeesRoutes.post(
 employeesRoutes.put(
   "/api/employees/feedback/:id",
   requireAuth,
-  requireRole(["admin", "project_manager"]),
+  requireRole(FEEDBACK_MANAGERS),
+  loadOwnEmployeeFeedback("edit"),
+  acceptFeedbackAttachment,
   async (req, res) => {
     try {
-      const id = parseInt(req.params.id);
-      const existing = await storage.getEmployeeFeedbackById(id);
-      if (!existing) {
+      const existing = res.locals.feedback;
+      const parsed = parseEmployeeFeedbackBody(req.body);
+      if (!parsed.ok) {
+        discardUpload(req);
+        return res.status(400).json({ message: parsed.message });
+      }
+      const replacing = !!req.file;
+      const removing = !replacing && isTrueFlag(req.body.removeAttachment);
+      const result = await storage.updateEmployeeFeedback(existing.id, {
+        ...parsed.value,
+        ...(replacing ? attachmentColumnsFrom(req.file!) : {}),
+        ...(removing ? NO_ATTACHMENT : {}),
+      });
+      if (!result) {
+        discardUpload(req);
         return res.status(404).json({ message: "Feedback not found" });
       }
+      // Only once the row no longer points at the old file.
       if (
-        req.session.userRole === "project_manager" &&
-        existing.createdById !== req.session.userId
+        (replacing || removing) &&
+        existing.attachmentPath !== result.attachmentPath
       ) {
-        return res
-          .status(403)
-          .json({ message: "You can only edit your own feedback" });
+        removeStoredFile(existing.attachmentPath);
       }
-      const { feedback, projectId } = req.body;
-      if (!feedback || !feedback.trim()) {
-        return res.status(400).json({ message: "Feedback text is required" });
-      }
-      const result = await storage.updateEmployeeFeedback(id, {
-        feedback: feedback.trim(),
-        projectId: projectId || null,
-      });
-      res.json(result);
+      res.json(toClientFeedback(result));
     } catch (error) {
+      discardUpload(req);
       console.error("Error updating employee feedback:", error);
       res.status(500).json({ message: "Failed to update feedback" });
     }
@@ -902,23 +983,13 @@ employeesRoutes.put(
 employeesRoutes.delete(
   "/api/employees/feedback/:id",
   requireAuth,
-  requireRole(["admin", "project_manager"]),
+  requireRole(FEEDBACK_MANAGERS),
+  loadOwnEmployeeFeedback("delete"),
   async (req, res) => {
     try {
-      const id = parseInt(req.params.id);
-      const existing = await storage.getEmployeeFeedbackById(id);
-      if (!existing) {
-        return res.status(404).json({ message: "Feedback not found" });
-      }
-      if (
-        req.session.userRole === "project_manager" &&
-        existing.createdById !== req.session.userId
-      ) {
-        return res
-          .status(403)
-          .json({ message: "You can only delete your own feedback" });
-      }
-      await storage.deleteEmployeeFeedback(id);
+      const existing = res.locals.feedback;
+      await storage.deleteEmployeeFeedback(existing.id);
+      removeStoredFile(existing.attachmentPath);
       res.json({ message: "Feedback deleted successfully" });
     } catch (error) {
       console.error("Error deleting employee feedback:", error);

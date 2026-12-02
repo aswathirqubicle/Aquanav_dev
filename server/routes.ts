@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import session from "express-session";
 import path from "path";
 import { assetRoutes } from "./asset-routes";
+import { FEEDBACK_UPLOAD_SUBDIRS } from "./middleware/upload";
 import { projectsRoutes } from "./routes/projects.routes";
 import { employeesRoutes } from "./routes/employees.routes";
 import { salesInvoicesRoutes } from "./routes/sales-invoices.routes";
@@ -43,6 +44,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/attached_assets",
     express.static(path.join(process.cwd(), "attached_assets")),
   );
+  // Signed feedback forms sit under uploads/ (so backups include them) but are
+  // only served through the authenticated feedback download routes. Registered
+  // ahead of both /uploads static mounts.
+  // Compared after decoding and normalising, so "%2D" or "../" spellings of
+  // the folder can't slip past to the static handler.
+  app.use("/uploads", (req, res, next) => {
+    let requested: string;
+    try {
+      requested = path.posix
+        .normalize(decodeURIComponent(req.path))
+        .toLowerCase();
+    } catch {
+      return res.status(400).end();
+    }
+    if (
+      FEEDBACK_UPLOAD_SUBDIRS.some(
+        (dir) => requested === `/${dir}` || requested.startsWith(`/${dir}/`),
+      )
+    ) {
+      return res.status(404).end();
+    }
+    next();
+  });
   // Serve uploaded files statically
   app.use("/uploads", express.static("uploads"));
 

@@ -145,6 +145,8 @@ import {
   type ChartOfAccount,
   type EmployeeFeedback,
   type InsertEmployeeFeedback,
+  type ProjectFeedback,
+  type InsertProjectFeedback,
   type Location,
 } from "@shared/schema";
 import bcrypt from "bcrypt";
@@ -926,10 +928,29 @@ export interface IStorage {
   ): Promise<EmployeeFeedback>;
   updateEmployeeFeedback(
     id: number,
-    data: { feedback: string; projectId: number | null },
+    data: Partial<
+      Pick<
+        InsertEmployeeFeedback,
+        | "feedback"
+        | "projectId"
+        | "attachmentPath"
+        | "attachmentOriginalName"
+        | "attachmentMimeType"
+      >
+    >,
   ): Promise<EmployeeFeedback | undefined>;
   deleteEmployeeFeedback(id: number): Promise<boolean>;
   getEmployeeFeedbackById(id: number): Promise<EmployeeFeedback | undefined>;
+
+  // Project Feedback methods
+  getProjectFeedback(projectId: number): Promise<any[]>;
+  getProjectFeedbackById(id: number): Promise<ProjectFeedback | undefined>;
+  createProjectFeedback(data: InsertProjectFeedback): Promise<ProjectFeedback>;
+  updateProjectFeedback(
+    id: number,
+    data: Partial<Omit<InsertProjectFeedback, "projectId" | "createdById">>,
+  ): Promise<ProjectFeedback | undefined>;
+  deleteProjectFeedback(id: number): Promise<boolean>;
   getCustomerStatement(filters: {
     customerId?: number;
     dateFrom?: string;

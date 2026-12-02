@@ -32,6 +32,16 @@ import { getVesselFinderApiKey } from "../lib/vessel-finder-settings";
 import { recordVesselFinderUsage } from "../lib/vessel-finder-usage";
 import { extractVesselFinderError } from "../lib/vessel-finder-status";
 import { upload } from "../middleware/upload";
+import {
+  NO_ATTACHMENT,
+  acceptFeedbackAttachment,
+  attachmentColumnsFrom,
+  discardUpload,
+  removeStoredFile,
+  sendFeedbackAttachment,
+  toClientFeedback,
+} from "../lib/feedback-attachment";
+import { isTrueFlag, parseProjectFeedbackBody } from "../lib/feedback-input";
 
 export const projectsRoutes = Router();
 
@@ -1842,6 +1852,181 @@ projectsRoutes.delete(
       res
         .status(500)
         .json({ message: "Failed to delete asset instance assignment" });
+    }
+  },
+);
+
+// ─── Project feedback (client appraisals with the signed form) ──────────────
+// Anyone with access to the project can read the feedback and download the
+// signed form. Admin and project managers add feedback; admin edits or
+// deletes any entry, a project manager only their own (the employee feedback
+// rule). POST and PUT take JSON or multipart with one optional "attachment".
+// On PUT a new file replaces the attachment, removeAttachment=true clears it,
+// and neither leaves it as it is. Access checks run before multer, so a
+// refused request never leaves a file on disk.
+const PROJECT_FEEDBACK_WRITERS = ["admin", "project_manager"];
+
+// Read access to the project, and (when :id is present) a feedback row that
+// belongs to it, so access to one project never opens another's feedback.
+const loadProjectFeedbackContext = async (req: any, res: any, next: any) => {
+  try {
+    const projectId = parseInt(req.params.projectId);
+    if (isNaN(projectId)) {
+      return res.status(400).json({ message: "Invalid project ID" });
+    }
+    const hasAccess = await checkProjectAccess(
+      projectId,
+      req.session.userId!,
+      req.session.userRole || "",
+    );
+    if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+    res.locals.projectId = projectId;
+    if (req.params.id !== undefined) {
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) {
+        return res.status(400).json({ message: "Invalid feedback ID" });
+      }
+      const existing = await storage.getProjectFeedbackById(id);
+      if (!existing || existing.projectId !== projectId) {
+        return res.status(404).json({ message: "Feedback not found" });
+      }
+      res.locals.feedback = existing;
+    }
+    next();
+  } catch (error) {
+    console.error("Error checking project feedback access:", error);
+    res.status(500).json({ message: "Failed to check feedback access" });
+  }
+};
+
+const requireOwnProjectFeedback =
+  (action: "edit" | "delete") => (req: any, res: any, next: any) => {
+    if (
+      req.session.userRole === "project_manager" &&
+      res.locals.feedback.createdById !== req.session.userId
+    ) {
+      return res
+        .status(403)
+        .json({ message: `You can only ${action} your own feedback` });
+    }
+    next();
+  };
+
+projectsRoutes.get(
+  "/api/projects/:projectId/feedback",
+  requireAuth,
+  loadProjectFeedbackContext,
+  async (req, res) => {
+    try {
+      const rows = await storage.getProjectFeedback(res.locals.projectId);
+      res.json(rows.map(toClientFeedback));
+    } catch (error) {
+      console.error("Error fetching project feedback:", error);
+      res.status(500).json({ message: "Failed to fetch feedback" });
+    }
+  },
+);
+
+projectsRoutes.get(
+  "/api/projects/:projectId/feedback/:id/attachment",
+  requireAuth,
+  loadProjectFeedbackContext,
+  (req, res) => {
+    sendFeedbackAttachment(res, res.locals.feedback);
+  },
+);
+
+projectsRoutes.post(
+  "/api/projects/:projectId/feedback",
+  requireAuth,
+  requireRole(PROJECT_FEEDBACK_WRITERS),
+  loadProjectFeedbackContext,
+  acceptFeedbackAttachment,
+  async (req, res) => {
+    try {
+      const projectId: number = res.locals.projectId;
+      const parsed = parseProjectFeedbackBody(req.body);
+      if (!parsed.ok) {
+        discardUpload(req);
+        return res.status(400).json({ message: parsed.message });
+      }
+      const project = await storage.getProject(projectId);
+      if (!project) {
+        discardUpload(req);
+        return res.status(404).json({ message: "Project not found" });
+      }
+      const result = await storage.createProjectFeedback({
+        projectId,
+        ...parsed.value,
+        ...(req.file ? attachmentColumnsFrom(req.file) : NO_ATTACHMENT),
+        createdById: req.session.userId!,
+      });
+      res.status(201).json(toClientFeedback(result));
+    } catch (error) {
+      discardUpload(req);
+      console.error("Error creating project feedback:", error);
+      res.status(500).json({ message: "Failed to create feedback" });
+    }
+  },
+);
+
+projectsRoutes.put(
+  "/api/projects/:projectId/feedback/:id",
+  requireAuth,
+  requireRole(PROJECT_FEEDBACK_WRITERS),
+  loadProjectFeedbackContext,
+  requireOwnProjectFeedback("edit"),
+  acceptFeedbackAttachment,
+  async (req, res) => {
+    try {
+      const existing = res.locals.feedback;
+      const parsed = parseProjectFeedbackBody(req.body);
+      if (!parsed.ok) {
+        discardUpload(req);
+        return res.status(400).json({ message: parsed.message });
+      }
+      const replacing = !!req.file;
+      const removing = !replacing && isTrueFlag(req.body.removeAttachment);
+      const result = await storage.updateProjectFeedback(existing.id, {
+        ...parsed.value,
+        ...(replacing ? attachmentColumnsFrom(req.file!) : {}),
+        ...(removing ? NO_ATTACHMENT : {}),
+      });
+      if (!result) {
+        discardUpload(req);
+        return res.status(404).json({ message: "Feedback not found" });
+      }
+      // Only once the row no longer points at the old file.
+      if (
+        (replacing || removing) &&
+        existing.attachmentPath !== result.attachmentPath
+      ) {
+        removeStoredFile(existing.attachmentPath);
+      }
+      res.json(toClientFeedback(result));
+    } catch (error) {
+      discardUpload(req);
+      console.error("Error updating project feedback:", error);
+      res.status(500).json({ message: "Failed to update feedback" });
+    }
+  },
+);
+
+projectsRoutes.delete(
+  "/api/projects/:projectId/feedback/:id",
+  requireAuth,
+  requireRole(PROJECT_FEEDBACK_WRITERS),
+  loadProjectFeedbackContext,
+  requireOwnProjectFeedback("delete"),
+  async (req, res) => {
+    try {
+      const existing = res.locals.feedback;
+      await storage.deleteProjectFeedback(existing.id);
+      removeStoredFile(existing.attachmentPath);
+      res.json({ message: "Feedback deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting project feedback:", error);
+      res.status(500).json({ message: "Failed to delete feedback" });
     }
   },
 );
