@@ -26,6 +26,12 @@ import {
   getVesselFinderSettingsPublic,
   saveVesselFinderSettings,
 } from "../lib/vessel-finder-settings";
+import {
+  VesselFinderNoKeyError,
+  clearVesselFinderCreditsCache,
+  getVesselFinderCredits,
+} from "../lib/vessel-finder-usage";
+import { VesselFinderStatusError } from "../lib/vessel-finder-status";
 import multer from "multer";
 import fs from "fs";
 import fsp from "fs/promises";
@@ -587,6 +593,38 @@ systemRoutes.get(
   },
 );
 
+/**
+ * Remaining VesselFinder credits, from the free /status call.
+ *
+ * Cached for about a minute; `?refresh=1` bypasses that. The key is never
+ * returned or logged, and errors are built so they cannot quote the request URL.
+ */
+systemRoutes.get(
+  "/api/system/vessel-finder-settings/credits",
+  requireAuth,
+  requireRole(["admin"]),
+  async (req, res) => {
+    try {
+      const force = req.query.refresh === "1" || req.query.refresh === "true";
+      res.json(await getVesselFinderCredits({ force }));
+    } catch (error: any) {
+      if (error instanceof VesselFinderNoKeyError) {
+        return res.status(404).json({
+          code: "NO_API_KEY",
+          message: "No VesselFinder API key is stored. Save one to see remaining credits.",
+        });
+      }
+      if (error instanceof VesselFinderStatusError) {
+        console.error("VesselFinder credits check failed:", error.message);
+        return res.status(502).json({ message: error.message });
+      }
+      // Not the raw error: anything unexpected might quote the request URL.
+      console.error("VesselFinder credits check failed:", error?.name || "unknown error");
+      res.status(500).json({ message: "Failed to check VesselFinder credits" });
+    }
+  },
+);
+
 systemRoutes.put(
   "/api/system/vessel-finder-settings",
   requireAuth,
@@ -600,6 +638,8 @@ systemRoutes.put(
         { apiKey: apiKey || undefined },
         req.session.userId || null,
       );
+      // A new key may be a different account; do not serve the old balance.
+      if (apiKey) clearVesselFinderCreditsCache();
 
       res.json(await getVesselFinderSettingsPublic());
     } catch (error: any) {

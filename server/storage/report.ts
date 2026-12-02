@@ -12,12 +12,25 @@ import {
 } from "drizzle-orm";
 import {
   customers,
+  employees,
   generalLedgerEntries,
   invoicePayments,
+  projectEmployees,
+  projects,
   salesInvoices,
   salesQuotations,
 } from "@shared/schema";
 import { db } from "../db";
+import {
+  daysOnProject,
+  effectivePeriod,
+  overlapsRange,
+  toDateOnly,
+} from "../lib/project-employee-dates";
+import type {
+  ProjectEmployeeDatesFilters,
+  ProjectEmployeeDatesRow,
+} from "./types";
 
 export class ReportStorage extends ReimbursementStorage {
   async getSalesStats(): Promise<{
@@ -204,6 +217,111 @@ export class ReportStorage extends ReimbursementStorage {
           "Error in getReceivables: " + (error?.message || "Unknown error"),
         stack: error?.stack,
         component: "getReceivables",
+        severity: "error",
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * Project & Employee Dates report: one row per employee assignment
+   * (project_employees row) with the project's dates and the days spent.
+   *
+   * Project and employee filters run in SQL. The date range is applied here,
+   * on the assignment's effective period (its own dates, falling back to the
+   * project's), keeping any assignment that overlaps the range — see
+   * server/lib/project-employee-dates.ts. Inactive employees are included:
+   * the report is a history of who was on which project.
+   */
+  async getProjectEmployeeDatesReport(
+    filters: ProjectEmployeeDatesFilters = {},
+  ): Promise<ProjectEmployeeDatesRow[]> {
+    try {
+      const conditions = [];
+      if (filters.projectId) {
+        conditions.push(eq(projectEmployees.projectId, filters.projectId));
+      }
+      if (filters.employeeId) {
+        conditions.push(eq(projectEmployees.employeeId, filters.employeeId));
+      }
+
+      const rows = await db
+        .select({
+          assignment: projectEmployees,
+          project: {
+            id: projects.id,
+            title: projects.title,
+            vesselName: projects.vesselName,
+            startDate: projects.startDate,
+            plannedEndDate: projects.plannedEndDate,
+            actualEndDate: projects.actualEndDate,
+          },
+          employee: {
+            id: employees.id,
+            employeeCode: employees.employeeCode,
+            firstName: employees.firstName,
+            lastName: employees.lastName,
+          },
+        })
+        .from(projectEmployees)
+        .innerJoin(projects, eq(projectEmployees.projectId, projects.id))
+        .innerJoin(employees, eq(projectEmployees.employeeId, employees.id))
+        .where(conditions.length ? and(...conditions) : undefined);
+
+      const today = new Date().toISOString().slice(0, 10);
+      const dateFrom = filters.dateFrom || null;
+      const dateTo = filters.dateTo || null;
+
+      const result: ProjectEmployeeDatesRow[] = [];
+      for (const { assignment, project, employee } of rows) {
+        const period = effectivePeriod({
+          assignmentStartDate: assignment.startDate,
+          assignmentEndDate: assignment.endDate,
+          projectStartDate: project.startDate,
+          projectActualEndDate: project.actualEndDate,
+        });
+        if (!overlapsRange(period, dateFrom, dateTo)) continue;
+
+        result.push({
+          assignmentId: assignment.id,
+          projectId: project.id,
+          projectTitle: project.title,
+          vesselName: project.vesselName,
+          projectStartDate: toDateOnly(project.startDate),
+          projectPlannedEndDate: toDateOnly(project.plannedEndDate),
+          projectActualEndDate: toDateOnly(project.actualEndDate),
+          employeeId: employee.id,
+          employeeCode: employee.employeeCode,
+          employeeName: `${employee.firstName} ${employee.lastName}`.trim(),
+          assignmentStartDate: toDateOnly(assignment.startDate),
+          assignmentEndDate: toDateOnly(assignment.endDate),
+          effectiveStartDate: period.start,
+          effectiveEndDate: period.end,
+          startFromProject: period.startFromProject,
+          endFromProject: period.endFromProject,
+          ongoing: period.ongoing,
+          days: daysOnProject(period, today, dateTo),
+        });
+      }
+
+      // Newest project first, then by assignment start (undated last), then name.
+      result.sort((a, b) => {
+        if (a.projectId !== b.projectId) return b.projectId - a.projectId;
+        if (a.effectiveStartDate !== b.effectiveStartDate) {
+          if (!a.effectiveStartDate) return 1;
+          if (!b.effectiveStartDate) return -1;
+          return a.effectiveStartDate < b.effectiveStartDate ? -1 : 1;
+        }
+        return a.employeeName.localeCompare(b.employeeName);
+      });
+      return result;
+    } catch (error: any) {
+      await this.createErrorLog({
+        message:
+          "Error in getProjectEmployeeDatesReport: " +
+          (error?.message || "Unknown error"),
+        stack: error?.stack,
+        component: "getProjectEmployeeDatesReport",
         severity: "error",
       });
       throw error;

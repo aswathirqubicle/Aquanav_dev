@@ -29,6 +29,8 @@ import {
 import { parseProjectDataFromFormData } from "../lib/parse-project-form";
 import { storage } from "../storage";
 import { getVesselFinderApiKey } from "../lib/vessel-finder-settings";
+import { recordVesselFinderUsage } from "../lib/vessel-finder-usage";
+import { extractVesselFinderError } from "../lib/vessel-finder-status";
 import { upload } from "../middleware/upload";
 import {
   NO_ATTACHMENT,
@@ -309,17 +311,54 @@ projectsRoutes.get(
       // sat=0: terrestrial AIS only (1 credit); sat=1 may return a satellite position (10 credits)
       const vesselFinderUrl = `https://api.vesselfinder.com/vessels?userkey=${vesselFinderApiKey}&imo=${encodeURIComponent(imo)}&format=json&sat=${wantsSatellite ? 1 : 0}`;
 
-      const apiResponse = await fetch(vesselFinderUrl);
+      // Every real call to /vessels is recorded once, success or failure, for
+      // the VesselFinder Usage report. recordVesselFinderUsage never throws.
+      const usage = {
+        userId,
+        projectId,
+        imo,
+        source: (wantsSatellite ? "satellite" : "terrestrial") as
+          | "satellite"
+          | "terrestrial",
+        apiKey: vesselFinderApiKey,
+      };
 
-      if (!apiResponse.ok) {
-        throw new Error(`VesselFinder API error: ${apiResponse.statusText}`);
+      let apiData: any[];
+      let logMessage: string | null = null;
+      try {
+        const apiResponse = await fetch(vesselFinderUrl);
+
+        if (!apiResponse.ok) {
+          throw new Error(`VesselFinder API error: ${apiResponse.statusText}`);
+        }
+
+        const body = await apiResponse.json();
+
+        if (!Array.isArray(body)) {
+          const vfError = extractVesselFinderError(body);
+          logMessage = vfError
+            ? `VesselFinder reported an error: ${vfError}`
+            : null;
+          throw new Error("VesselFinder API returned an unexpected response");
+        }
+        apiData = body;
+      } catch (error) {
+        await recordVesselFinderUsage({
+          ...usage,
+          success: false,
+          // Redacted inside recordVesselFinderUsage.
+          errorMessage:
+            logMessage ??
+            (error instanceof Error ? error.message : "Unknown error"),
+        });
+        throw error;
       }
 
-      const apiData = await apiResponse.json();
-
-      if (!Array.isArray(apiData)) {
-        throw new Error("VesselFinder API returned an unexpected response");
-      }
+      await recordVesselFinderUsage({
+        ...usage,
+        success: true,
+        recordsReturned: apiData.length,
+      });
 
       const ais = apiData[0]?.AIS;
       if (!ais) {

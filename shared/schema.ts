@@ -1431,6 +1431,23 @@ export const vesselFinderSettings = pgTable("vessel_finder_settings", {
   updatedById: integer("updated_by_id").references(() => users.id),
 });
 
+// One row per real outbound call to VesselFinder /vessels (migration 0089).
+// Cache hits, sample data and the free /status check are not logged.
+// errorMessage is redacted before writing and never carries the API key.
+export const vesselFinderUsageLog = pgTable("vessel_finder_usage_log", {
+  id: serial("id").primaryKey(),
+  calledAt: timestamp("called_at").notNull().defaultNow(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+  projectId: integer("project_id").references(() => projects.id, {
+    onDelete: "set null",
+  }),
+  imo: text("imo").notNull(),
+  source: text("source").notNull(), // terrestrial, satellite
+  success: boolean("success").notNull(),
+  recordsReturned: integer("records_returned"),
+  errorMessage: text("error_message"),
+});
+
 // What makes sending idempotent. A reminder fires once per (notification,
 // milestone) and never again — a restart, a job running twice, or two app
 // instances sharing this database cannot re-send it. The unique index in

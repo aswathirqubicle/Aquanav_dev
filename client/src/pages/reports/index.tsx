@@ -1652,7 +1652,17 @@ export default function ReportsIndex() {
         { 
           id: "project-location",
           name: "Project Location Report", 
-          description: "Daily activity summary by project location" 
+          description: "Daily activity summary by project location"
+        },
+        {
+          id: "project-employee-dates",
+          name: "Project & Employee Dates",
+          description: "Project start and end dates with each employee's assignment period and days on the project"
+        },
+        {
+          id: "vessel-finder-usage",
+          name: "VesselFinder Usage",
+          description: "Live vessel-position lookups by project and user, with success and satellite counts"
         },
       ]
     },
@@ -1940,6 +1950,10 @@ export default function ReportsIndex() {
                           setLocation("/reports/project-location");
                           return;
                         }
+                        if (report.id === "project-employee-dates") {
+                          setLocation("/reports/project-employee-dates");
+                          return;
+                        }
                         if (report.id === "trial-balance") {
                           setLocation("/reports/trial-balance");
                           return;
@@ -1958,6 +1972,10 @@ export default function ReportsIndex() {
                         }
                         if (report.id === "email-log") {
                           setLocation("/reports/email-log");
+                          return;
+                        }
+                        if (report.id === "vessel-finder-usage") {
+                          setLocation("/reports/vessel-finder-usage");
                           return;
                         }
                         setDialogYear(new Date().getFullYear());

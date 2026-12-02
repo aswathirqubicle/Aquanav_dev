@@ -2,13 +2,24 @@ import { Router } from "express";
 import { dailyActivities } from "../../migrations/schema";
 import { db } from "../db";
 import {
+  and,
   desc,
   eq,
+  gte,
+  lte,
+  sql,
 } from "drizzle-orm";
+import {
+  projects,
+  users,
+  vesselFinderUsageLog,
+} from "@shared/schema";
+import { parseVesselFinderUsageFilters } from "../lib/vessel-finder-status";
 import {
   requireAuth,
   requireRole,
 } from "../middleware/auth";
+import { generateProjectEmployeeDatesHTML } from "../documents/project-employee-dates-html";
 // `Storage` is imported alongside the singleton only so the two statement
 // routes below can name its concrete type: the singleton is declared as
 // `IStorage`, which does not list the ledger reporting methods.
@@ -340,6 +351,194 @@ reportsRoutes.get(
       res
         .status(500)
         .json({ message: "Failed to load employee readiness report" });
+    }
+  },
+);
+
+/**
+ * VesselFinder usage — one row per real call to VesselFinder /vessels from the
+ * project Live Location tab (cache hits and sample data are not calls).
+ *
+ * Counts only: credits are not computed here; the live balance is on Settings.
+ * History starts when migration 0089 was applied. Same audience as the other
+ * project reports.
+ */
+const VESSEL_FINDER_USAGE_ROW_LIMIT = 1000;
+
+reportsRoutes.get(
+  "/api/reports/vessel-finder-usage",
+  requireAuth,
+  requireRole(["admin", "project_manager", "finance"]),
+  async (req, res) => {
+    try {
+      const filters = parseVesselFinderUsageFilters(
+        req.query as Record<string, unknown>,
+      );
+      const log = vesselFinderUsageLog;
+
+      const conditions = [];
+      if (filters.dateFrom) conditions.push(gte(log.calledAt, filters.dateFrom));
+      if (filters.dateTo) conditions.push(lte(log.calledAt, filters.dateTo));
+      if (filters.projectId) conditions.push(eq(log.projectId, filters.projectId));
+      if (filters.userId) conditions.push(eq(log.userId, filters.userId));
+      const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+      // The linked employee's name when there is one, else the username. A
+      // subquery rather than a join, so a user linked to two employee records
+      // cannot duplicate rows.
+      const userName = sql<string | null>`coalesce(
+        (select nullif(trim(e.first_name || ' ' || e.last_name), '')
+           from employees e where e.user_id = ${log.userId}
+           order by e.id limit 1),
+        ${users.username})`;
+
+      const rows = await db
+        .select({
+          id: log.id,
+          calledAt: log.calledAt,
+          imo: log.imo,
+          source: log.source,
+          success: log.success,
+          recordsReturned: log.recordsReturned,
+          errorMessage: log.errorMessage,
+          projectId: log.projectId,
+          projectTitle: projects.title,
+          vesselName: projects.vesselName,
+          userId: log.userId,
+          userName,
+        })
+        .from(log)
+        .leftJoin(projects, eq(projects.id, log.projectId))
+        .leftJoin(users, eq(users.id, log.userId))
+        .where(where)
+        .orderBy(desc(log.calledAt), desc(log.id))
+        // Bounded like the email log; the totals below cover every match.
+        .limit(VESSEL_FINDER_USAGE_ROW_LIMIT);
+
+      const [totals] = await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          successful: sql<number>`(count(*) filter (where ${log.success}))::int`,
+          failed: sql<number>`(count(*) filter (where not ${log.success}))::int`,
+          terrestrial: sql<number>`(count(*) filter (where ${log.source} = 'terrestrial'))::int`,
+          satellite: sql<number>`(count(*) filter (where ${log.source} = 'satellite'))::int`,
+        })
+        .from(log)
+        .where(where);
+
+      // Filter choices: only people and projects that appear in the log, so
+      // the page needs no access to the full user or project lists.
+      const userOptions = await db
+        .selectDistinct({ id: log.userId, name: userName })
+        .from(log)
+        .innerJoin(users, eq(users.id, log.userId));
+      const projectOptions = await db
+        .selectDistinct({ id: log.projectId, title: projects.title })
+        .from(log)
+        .innerJoin(projects, eq(projects.id, log.projectId));
+
+      res.json({
+        rows,
+        totals,
+        truncated: rows.length === VESSEL_FINDER_USAGE_ROW_LIMIT,
+        filterOptions: {
+          users: userOptions.sort((a, b) =>
+            String(a.name ?? "").localeCompare(String(b.name ?? "")),
+          ),
+          projects: projectOptions.sort((a, b) =>
+            String(a.title ?? "").localeCompare(String(b.title ?? "")),
+          ),
+        },
+      });
+    } catch (error) {
+      console.error("VesselFinder usage report error:", error);
+      res
+        .status(500)
+        .json({ message: "Failed to load VesselFinder usage report" });
+    }
+  },
+);
+
+/**
+ * Project & employee dates — one row per employee assignment with the
+ * project's and the assignment's dates and the days on the project.
+ *
+ * Optional filters: dateFrom/dateTo (YYYY-MM-DD; keeps assignments whose
+ * period overlaps the range), projectId, employeeId. Same audience as the
+ * other employee and project reports.
+ */
+function parseProjectEmployeeDatesFilters(query: Record<string, unknown>) {
+  const date = (v: unknown) =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  const id = (v: unknown) => {
+    const n = typeof v === "string" ? parseInt(v, 10) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  return {
+    dateFrom: date(query.dateFrom),
+    dateTo: date(query.dateTo),
+    projectId: id(query.projectId),
+    employeeId: id(query.employeeId),
+  };
+}
+
+reportsRoutes.get(
+  "/api/reports/project-employee-dates",
+  requireAuth,
+  requireRole(["admin", "project_manager", "finance"]),
+  async (req, res) => {
+    try {
+      const filters = parseProjectEmployeeDatesFilters(req.query);
+      const rows = await storage.getProjectEmployeeDatesReport(filters);
+      res.json({ ...filters, assignments: rows });
+    } catch (error) {
+      console.error("Project employee dates report error:", error);
+      res
+        .status(500)
+        .json({ message: "Failed to load project and employee dates report" });
+    }
+  },
+);
+
+/**
+ * The same report as a printable document. Like the other "/pdf" routes it
+ * returns HTML, which the client prints or saves as PDF through the browser
+ * (client/src/lib/print-utils.ts printByUrl).
+ */
+reportsRoutes.get(
+  "/api/reports/project-employee-dates/pdf",
+  requireAuth,
+  requireRole(["admin", "project_manager", "finance"]),
+  async (req, res) => {
+    try {
+      const filters = parseProjectEmployeeDatesFilters(req.query);
+      const [rows, company, project, employee] = await Promise.all([
+        storage.getProjectEmployeeDatesReport(filters),
+        storage.getCompany(),
+        filters.projectId ? storage.getProject(filters.projectId) : undefined,
+        filters.employeeId ? storage.getEmployee(filters.employeeId) : undefined,
+      ]);
+
+      const html = generateProjectEmployeeDatesHTML({
+        rows,
+        company,
+        filters: {
+          dateFrom: filters.dateFrom,
+          dateTo: filters.dateTo,
+          projectLabel: project ? `#${project.id} ${project.title}` : null,
+          employeeLabel: employee
+            ? `${employee.firstName} ${employee.lastName} (${employee.employeeCode})`
+            : null,
+        },
+      });
+
+      res.setHeader("Content-Type", "text/html");
+      res.send(html);
+    } catch (error) {
+      console.error("Project employee dates print error:", error);
+      res
+        .status(500)
+        .json({ message: "Failed to generate project and employee dates report" });
     }
   },
 );
