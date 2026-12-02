@@ -1,4 +1,8 @@
 import { QUANTITY_STEP, hasValidQuantityPrecision } from "@shared/quantity";
+import {
+  canEditSalesInvoice,
+  salesInvoiceEditRequiresNote,
+} from "@shared/invoice-edit-permissions";
 import { useEffect, useRef, useState, startTransition } from "react";
 import { useLocation } from "wouter";
 import {
@@ -172,13 +176,23 @@ export default function SalesInvoicesPage() {
     null,
   );
   // An edit note is only required once the invoice is approved and its ledger
-  // entries exist; draft and pending_approval are pre-ledger. This mirrors the
-  // server gate in sales-invoices.routes.ts — the server is the boundary, this
-  // just avoids showing a mandatory field that isn't.
+  // entries exist; draft and pending_approval are pre-ledger. Same shared rule
+  // the server gate in sales-invoices.routes.ts uses — the server is the
+  // boundary, this just avoids showing a mandatory field that isn't.
   const editRequiresNote =
     !!editingInvoiceId &&
-    selectedInvoice?.status !== "draft" &&
-    selectedInvoice?.status !== "pending_approval";
+    salesInvoiceEditRequiresNote(selectedInvoice?.status);
+  // Non-draft Edit buttons: admin always, finance only on auto-generated
+  // invoices (recurring schedule or quotation). Drafts keep their own button.
+  const canEditNonDraft = (invoice: SalesInvoice) =>
+    invoice.status !== "draft" &&
+    canEditSalesInvoice({
+      role: user?.role,
+      status: invoice.status,
+      paidAmount: invoice.paidAmount,
+      recurringScheduleId: invoice.recurringScheduleId,
+      quotationId: invoice.quotationId,
+    }).allowed;
   const [isInvoiceDetailsOpen, setIsInvoiceDetailsOpen] = useState(false);
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
   const [isReceivablesOpen, setIsReceivablesOpen] = useState(false);
@@ -2622,7 +2636,7 @@ export default function SalesInvoicesPage() {
                             </Button>
                           </>
                         )}
-                        {["approved", "pending_approval", "unpaid", "overdue"].includes(invoice.status) && parseFloat(invoice.paidAmount || "0") === 0 && user?.role === "admin" && (
+                        {canEditNonDraft(invoice) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -2875,9 +2889,7 @@ export default function SalesInvoicesPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
                     {(selectedInvoice.status === "draft" ||
-                      (["approved", "pending_approval", "unpaid", "overdue"].includes(selectedInvoice.status) &&
-                        parseFloat(selectedInvoice.paidAmount || "0") === 0 &&
-                        user?.role === "admin")) && (
+                      canEditNonDraft(selectedInvoice)) && (
                         <Button
                           variant="outline"
                           size="sm"
